@@ -300,7 +300,8 @@ See the full report in [docs/test_report.md](docs/test_report.md).
 - **Classification Accuracy (separate from Field F1):** `100.0%` (`16/16`)
 - **Field-Level Precision / Recall / F1 (Proposed System):** `0.9815` / `0.9636` / **`0.9725`**
 - **Straight-Through Processing (STP) on Valid Complete Docs:** **`91.67%`** (`11/12`, up from `83.33%` baseline without advanced OpenCV preprocessing)
-- **Measured CPU Latency & Throughput:** **`0.1665 s/page`** average (`0.2036 s` max), **`304.66 pages/min`** (target `< 3.0 s/page` met; Tesseract OCR is ~89% of CPU time)
+- **Human Review Rate (All 16 Docs):** **`31.25%`** (`5/16`, down from `37.50%` baseline; includes 4 intentionally incomplete/invalid docs)
+- **Measured CPU Latency & Throughput (Apple M2):** **`0.1676 s/page`** average (`0.2077 s` max), **`301.28 pages/min`** (target `< 3.0 s/page` met; Tesseract OCR is ~89% of CPU time)
 - **External Datasets (FUNSD / SROIE):** **Pending** (not bundled due to external licences)
 
 ### Re-generate Synthetic Data & Run Benchmark
@@ -326,18 +327,22 @@ pytest -v
 - **Benchmark & Test Report:** [docs/test_report.md](docs/test_report.md)
 - **Security & Deployment Readiness:** [docs/deployment_and_security.md](docs/deployment_and_security.md)
 
-### Dashboard Screenshots (Capture After Running Locally)
-> *Note: Capture live screenshots while running `uvicorn` + `streamlit` locally using synthetic documents only:*
-- `[Placeholder: Overview & Metrics KPI Dashboard — http://localhost:8501]`
-- `[Placeholder: Document Upload & Bounding-Box Preview — Upload & Process]`
-- `[Placeholder: Human Review Queue & Field Correction — Human Review Queue]`
-- `[Placeholder: Immutable Masked Audit History — Audit History]`
+### Live Portals & Demo Views
+- **Public Demo / Visitor Portal (`https://intelligent-kyc-platform.onrender.com/`):** Live sample selector, Canvas bounding-box overlay, masked outputs, and benchmark transparency cards.
+- **Customer Portal (`https://intelligent-kyc-platform.onrender.com/customer`):** Server-isolated document upload, processing status, field inspection, and personal history.
+- **Reviewer & Admin Portal (`https://intelligent-kyc-platform.onrender.com/reviewer`):** Operations KPIs, classification charts, human review queue, immutable audit history, and admin user management.
 
 ### Limitations & Future Scope
-- **Current Limitations:** Benchmarks use 16 synthetic printed documents (17 pages); real-world camera glare, shadows, handwriting, and complex multi-column forms are untested (`FUNSD` and `SROIE` remain **Pending**). Local demo uses SQLite without reviewer authentication or database encryption at rest.
-- **Future Scope:** Evaluate against locally downloaded FUNSD/SROIE subsets, add a lightweight transformer fallback (`LayoutLM` / `Donut`) for unlabeled layouts, enable Telugu (`tel`) Tesseract language pack (`brew install tesseract-lang`), and add OAuth2/JWT + PostgreSQL for multi-user deployment.
+- **Dataset & OCR Scope:** Synthetic benchmarks evaluate 16 fictional printed documents (17 pages) plus 2 separate Telugu/bilingual synthetic samples; real-world camera glare, shadows, handwriting, and complex multi-column forms remain untested (`FUNSD` and `SROIE` are **Pending** due to external licences). Local macOS without `tesseract-lang` lacks `tel` (safely triggering `eng` fallback and `manual_review`), whereas the deployed Docker container includes `tesseract-ocr-tel`.
+- **Free-Tier Hosting & Persistence Limitations:** The public Render Free deployment (`plan: free`, `512 MB` RAM, shared vCPU) spins down after inactivity (cold start ~30–50 s), exhibits higher shared-CPU latency (~`2.7–3.2 s/doc` vs `0.1676 s/page` locally), and uses ephemeral `/tmp/kyc_records.db` SQLite storage that resets on container restart/redeploy. Rate limiting and token revocation live in single-worker (`--workers 1`) memory.
+- **Compliance & Security Scope:** Hackathon prototype only — not an official banking KYC or government ID verification system. Production deployment requires encrypted managed PostgreSQL, persistent object/DB storage, Redis-backed rate limiting/revocation, and formal compliance review.
+- **Future Scope:** Evaluate against locally downloaded FUNSD/SROIE subsets, add a lightweight transformer fallback (`LayoutLM` / `Donut`) for unlabeled layouts, and migrate persistence to managed PostgreSQL.
 
-### GitHub Repository
+### Live Deployment & GitHub Repository
+- **Public Demo Website:** https://intelligent-kyc-platform.onrender.com/
+- **Customer Portal:** https://intelligent-kyc-platform.onrender.com/customer
+- **Reviewer / Admin Portal:** https://intelligent-kyc-platform.onrender.com/reviewer
+- **API Health Check:** https://intelligent-kyc-platform.onrender.com/health
 - **Repository URL:** https://github.com/parigalajashwanth-alt/intelligent-kyc-document-processing
 - **Default Branch:** `main`
 
@@ -351,7 +356,7 @@ pytest -v
   - **Private Admin / Reviewer Portal (`/reviewer`, `/admin`):** Protected operations dashboard (`GET /admin/analytics`), human-in-the-loop review queue (`GET /review-queue`, `POST /documents/{id}/review` with `approved`/`corrected`/`rejected`), immutable audit history (`GET /audit-logs`), and admin-only user/reviewer management (`GET/POST/PATCH /admin/users`).
 - **Telugu (`tel`) OCR & Safe Fallback:** `Dockerfile` installs both `tesseract-ocr-eng` and `tesseract-ocr-tel`; `classifier.py`, `field_extractor.py`, and `rules.py` support Telugu labels and Unicode script. When `tel` is unavailable in an environment, `resolve_ocr_languages_with_status()` falls back safely to `eng`, sets `language_fallback_used=True`, and routes to `manual_review`.
 - **Postman Collection & Environment:** Importable [docs/postman_collection.json](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/docs/postman_collection.json) and [docs/postman_environment.json](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/docs/postman_environment.json) covering all public, customer, reviewer, admin, and negative security checks.
-- **Reproducible Benchmarks:** JSON report at [docs/benchmark_report.json](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/docs/benchmark_report.json) and Markdown report at [docs/test_report.md](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/docs/test_report.md) (`100%` classification accuracy, `0.9725` Field F1, `91.67%` STP on valid complete docs, `37.50%` human review rate overall, `0.1665 s/page` avg CPU, `304+ pages/min`; FUNSD/SROIE external datasets remain **Pending**).
+- **Reproducible Benchmarks:** JSON report at [docs/benchmark_report.json](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/docs/benchmark_report.json) and Markdown report at [docs/test_report.md](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/docs/test_report.md) (`100%` classification accuracy, `0.9725` Field F1, `91.67%` STP on valid complete docs, `31.25%` human review rate overall, `0.1676 s/page` avg Apple M2 CPU, `301.28 pages/min`; FUNSD/SROIE external datasets remain **Pending**).
 - **Deployment Files:** [Dockerfile](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/Dockerfile), [render.yaml](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/render.yaml) (`plan: free`), [.streamlit/config.toml](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/.streamlit/config.toml), and [.streamlit/secrets.toml.example](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/.streamlit/secrets.toml.example).
 - **Local Demo Account Setup:** Generate password hashes interactively (never commit plaintext secrets) with `python -m src.security.auth` and set `CUSTOMER_USERNAME`/`CUSTOMER_PASSWORD_HASH`, `REVIEWER_USERNAME`/`REVIEWER_PASSWORD_HASH`, `ADMIN_USERNAME`/`ADMIN_PASSWORD_HASH`, and `SESSION_SECRET_KEY` in `.env` or deployment environment variables.
 - **Full Security & Deployment Guide:** [docs/deployment_and_security.md](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/docs/deployment_and_security.md).

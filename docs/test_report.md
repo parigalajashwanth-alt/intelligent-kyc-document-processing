@@ -46,3 +46,9 @@
 
 - **FUNSD:** Pending — not bundled due to non-commercial research licence (datasets/dataset_info.md)
 - **SROIE:** Pending — not bundled due to ICDAR RRC registration/licence terms (datasets/dataset_info.md)
+
+## 5. Production Environment & Benchmark Limitations
+
+- **Local vs. Cloud Free-Tier CPU:** Local benchmark timings (`0.1676 s/page`) were measured on Apple Silicon M2 CPU. On Render Free tier (`512 MB` RAM, shared vCPU with `OMP_THREAD_LIMIT=1`), observed end-to-end document processing latency is ~`2.7–3.2 s/doc`, and idle containers incur ~`30–50 s` cold starts.
+- **Container Telugu OCR:** While local macOS (`eng, osd`) triggers `eng` fallback on Telugu documents, the deployed Docker image includes `tesseract-ocr-tel` and verified `eng+tel` extraction on `telugu_bilingual_form.png` (`auto_approved`).
+- **Ephemeral Demo Storage:** Render Free tier uses `/tmp/kyc_records.db` (resets on container restart/redeploy) and single-worker in-memory rate limiting.
