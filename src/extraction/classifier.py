@@ -55,6 +55,7 @@ _CATEGORY_RULES: dict[str, list[tuple[str, float, str]]] = {
         (r"\bthank\s+you\s+for\s+(?:shopping|your\s+purchase)\b", 2.0, "phrase: shopping thank-you"),
         (r"\btotal\b", 1.0, "keyword: total"),
         (r"\b(?:paid|discount|change\s+due)\b", 1.0, "keyword: payment term"),
+        (r"(?:రసీదు|బిల్లు|మొత్తం|పన్ను|చెల్లింపు)", 2.6, "telugu: receipt keyword"),
     ],
     "form": [
         (r"\b(?:kyc\s+application|application\s+form|kyc\s+form)\b", 3.5, "phrase: application/kyc form"),
@@ -66,6 +67,7 @@ _CATEGORY_RULES: dict[str, list[tuple[str, float, str]]] = {
         (r"\bdate\s+of\s+birth\b", 1.2, "keyword: date of birth"),
         (r"\bfull\s+name\b", 1.0, "keyword: full name"),
         (r"\bplease\s+(?:fill|complete|tick)\b", 1.5, "phrase: form instruction"),
+        (r"(?:దరఖాస్తు|ఫారం|సంతకం|ధృవీకరణ)", 2.6, "telugu: form keyword"),
     ],
     "id_card": [
         (r"\b(?:identity\s+card|id\s+card|identification\s+card)\b", 3.8, "phrase: identity/id card"),
@@ -76,6 +78,7 @@ _CATEGORY_RULES: dict[str, list[tuple[str, float, str]]] = {
         (r"\b(?:id\s+number|id\s+no\.?|identity\s+no\.?)\b", 1.8, "keyword: id number"),
         (r"\b(?:dob|date\s+of\s+birth)\b", 1.2, "keyword: date of birth"),
         (r"\b(?:blood\s+group|nationality|gender|sex)\b", 1.2, "keyword: personal attribute"),
+        (r"(?:గుర్తింపు\s+కార్డు|కార్డు\s+సంఖ్య|పుట్టిన\s+తేదీ)", 3.0, "telugu: id card keyword"),
     ],
     "letter": [
         (r"\bto\s+whom\s+it\s+may\s+concern\b", 3.2, "phrase: to whom it may concern"),
@@ -84,6 +87,7 @@ _CATEGORY_RULES: dict[str, list[tuple[str, float, str]]] = {
         (r"\b(?:best\s+regards|warm\s+regards|kind\s+regards|regards)\b", 2.2, "closing: regards"),
         (r"^\s*(?:subject|re)\s*:", 2.5, "header: subject/re"),
         (r"\b(?:hereby|enclosed|please\s+find\s+attached)\b", 1.8, "phrase: formal letter wording"),
+        (r"(?:లేఖ|విషయం|గౌరవనీయులైన|ధన్యవాదములు)", 2.6, "telugu: letter keyword"),
     ],
 }
 

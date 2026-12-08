@@ -21,15 +21,18 @@ _ANY_FIELD_LABEL_RE = re.compile(
     r"bill\s+no\.?|order\s+no\.?|phone|mobile|tel|email|signature|declaration|"
     r"item|description|product|service|amount|price|payment\s+method|subject|reference|"
     r"total|subtotal|grand\s+total|tax|gst|vat|gender|sex|nationality|blood\s+group|"
-    r"sincerely|regards|yours\s+sincerely|yours\s+faithfully|dear"
-    r")\b",
+    r"sincerely|regards|yours\s+sincerely|yours\s+faithfully|dear|"
+    r"పూర్తి\s+పేరు|పేరు|పుట్టిన\s+తేదీ|తేదీ|గుర్తింపు\s+సంఖ్య|ఐడి\s+సంఖ్య|"
+    r"నివాస\s+చిరునామా|చిరునామా|సంతకం|విషయం"
+    r")(?:\b|(?=\s*[:\-]))",
     re.IGNORECASE,
 )
 
-# Name label patterns.
+# Name label patterns (English + Telugu).
 _NAME_LABEL_RE = re.compile(
     r"^\s*(?P<label>full\s+name|applicant\s+name|customer\s+name|cardholder\s+name|"
-    r"holder\s+name|account\s+holder|name\s+of\s+applicant|name)\s*[:\-]\s*(?P<value>.+?)\s*$",
+    r"holder\s+name|account\s+holder|name\s+of\s+applicant|name|"
+    r"పూర్తి\s+పేరు|దరఖాస్తుదారు\s+పేరు|పేరు)\s*[:\-]\s*(?P<value>.+?)\s*$",
     re.IGNORECASE,
 )
 _DEAR_NAME_RE = re.compile(
@@ -66,10 +69,11 @@ _NON_PERSON_SIGNATURE_WORDS = {
     "authority",
 }
 
-# Date label and date format patterns.
+# Date label and date format patterns (English + Telugu).
 _DATE_LABEL_RE = re.compile(
     r"^\s*(?P<label>application\s+date|date\s+of\s+birth|dob|issue\s+date|"
-    r"issued\s+on|receipt\s+date|invoice\s+date|dated|date)\s*[:\-]?\s*(?P<value>.+?)\s*$",
+    r"issued\s+on|receipt\s+date|invoice\s+date|dated|date|"
+    r"పుట్టిన\s+తేదీ|దరఖాస్తు\s+తేదీ|తేదీ)\s*[:\-]?\s*(?P<value>.+?)\s*$",
     re.IGNORECASE,
 )
 _EXPIRY_DATE_LINE_RE = re.compile(
@@ -98,18 +102,19 @@ _ID_LABEL_RE = re.compile(
     r"^\s*(?P<label>identity\s+number|identity\s+no\.?|id\s+number|id\s+no\.?|"
     r"kyc\s+id|kyc\s+number|kyc\s+no\.?|demo\s+id|customer\s+id|"
     r"card\s+number|card\s+no\.?|document\s+id|document\s+no\.?|"
-    r"member\s+id|applicant\s+id|uid)\s*[:\-]?\s*(?P<value>[A-Z0-9][A-Z0-9\-/]{3,24})\b",
+    r"member\s+id|applicant\s+id|uid|"
+    r"గుర్తింపు\s+సంఖ్య|ఐడి\s+సంఖ్య|డెమో\s+ఐడి|కార్డు\s+సంఖ్య)\s*[:\-]?\s*(?P<value>[A-Z0-9][A-Z0-9\-/]{3,24})\b",
     re.IGNORECASE,
 )
 _PREFIXED_DEMO_ID_RE = re.compile(
     r"\b(?P<value>(?:KYC|DEMO|UID|IDN)-[A-Z0-9]{4,12}|(?:KYC|DEMO)[0-9]{4,10})\b"
 )
 
-# Address patterns.
+# Address patterns (English + Telugu).
 _ADDRESS_LABEL_RE = re.compile(
     r"^\s*(?P<label>residential\s+address|permanent\s+address|current\s+address|"
     r"mailing\s+address|correspondence\s+address|billing\s+address|"
-    r"street\s+address|address|location)\s*[:\-]\s*(?P<value>.*?)\s*$",
+    r"street\s+address|address|location|నివాస\s+చిరునామా|చిరునామా)\s*[:\-]\s*(?P<value>.*?)\s*$",
     re.IGNORECASE,
 )
 _STREET_HINT_RE = re.compile(
@@ -555,6 +560,10 @@ def extract_document_info(
     fields = extract_fields(
         ocr_result, document_type=classification.document_type
     )
+    lang_fallback = bool(getattr(ocr_result, "language_fallback_used", False))
+    fallback_notice = getattr(ocr_result, "fallback_notice", None)
+    languages_used = getattr(ocr_result, "languages_used", "eng")
+    requested_languages = getattr(ocr_result, "requested_languages", languages_used)
     return {
         "document_type": classification.document_type,
         "display_label": classification.display_label,
@@ -563,5 +572,9 @@ def extract_document_info(
         "classification_is_ambiguous": classification.is_ambiguous,
         "category_scores": classification.category_scores,
         "classification_method": classification.method,
+        "languages_used": languages_used,
+        "requested_languages": requested_languages,
+        "language_fallback_used": lang_fallback,
+        "fallback_notice": fallback_notice,
         "fields": {key: val.to_dict() for key, val in fields.items()},
     }

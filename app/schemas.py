@@ -2,7 +2,7 @@
 
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class StoredFieldSchema(BaseModel):
@@ -27,6 +27,8 @@ class DocumentRecordSchema(BaseModel):
     """Full masked document processing record."""
 
     document_ref_id: str
+    owner_username: str = "system"
+    owner_role: str = "reviewer"
     filename: str
     file_type: str
     mime_type: str
@@ -50,6 +52,8 @@ class DocumentSummarySchema(BaseModel):
     """Compact document metadata for list views."""
 
     document_ref_id: str
+    owner_username: str = "system"
+    owner_role: str = "reviewer"
     filename: str
     file_type: str
     document_type: str
@@ -84,6 +88,9 @@ class ProcessDocumentResponse(BaseModel):
     document: DocumentRecordSchema
     page_metrics: list[PageQualityMetricSchema] = Field(default_factory=list)
     fields_requiring_review: list[str] = Field(default_factory=list)
+    languages_used: str = "eng"
+    language_fallback_used: bool = False
+    fallback_notice: Optional[str] = None
     demo_disclaimer: str
 
 
@@ -163,6 +170,7 @@ class PublicSampleProcessRequest(BaseModel):
     sample_name: str = Field(..., min_length=1, max_length=120)
     enable_advanced_preprocessing: Optional[bool] = None
     confidence_threshold: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    languages: Optional[str] = Field(default=None, max_length=32)
 
 
 class PublicDemoProcessResponse(BaseModel):
@@ -180,7 +188,71 @@ class PublicDemoProcessResponse(BaseModel):
     fields: dict[str, Any] = Field(default_factory=dict)
     fields_requiring_review: list[str] = Field(default_factory=list)
     page_metrics: list[PageQualityMetricSchema] = Field(default_factory=list)
+    languages_used: str = "eng"
+    language_fallback_used: bool = False
+    fallback_notice: Optional[str] = None
     persisted_to_reviewer_db: bool = False
+    demo_disclaimer: str
+
+
+class RegisterRequest(BaseModel):
+    """Self-registration request (strictly creates customer role only)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(..., min_length=3, max_length=40, pattern=r"^[A-Za-z0-9_.-]+$")
+    password: str = Field(..., min_length=8, max_length=128)
+    display_name: str = Field(default="", max_length=80)
+
+
+class AdminCreateUserRequest(BaseModel):
+    """Admin-only user creation request."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(..., min_length=3, max_length=40, pattern=r"^[A-Za-z0-9_.-]+$")
+    password: str = Field(..., min_length=10, max_length=128)
+    role: Literal["customer", "reviewer"] = "reviewer"
+    display_name: str = Field(default="", max_length=80)
+
+
+class AdminToggleUserRequest(BaseModel):
+    """Admin-only toggle for database-managed accounts."""
+
+    is_active: bool
+
+
+class UserListItemSchema(BaseModel):
+    """Safe user account summary (never contains password hashes)."""
+
+    username: str
+    role: str
+    display_name: str
+    source: str
+    is_active: bool
+    document_count: int
+    created_at: Optional[str] = None
+
+
+class UserListResponse(BaseModel):
+    """Admin-only user roster response."""
+
+    count: int
+    users: list[UserListItemSchema]
+
+
+class AdminAnalyticsResponse(BaseModel):
+    """Aggregated analytics for the Reviewer/Admin overview dashboard."""
+
+    total_documents: int
+    successfully_processed: int
+    needs_human_review: int
+    rejected_documents: int
+    avg_processing_time_sec: float
+    avg_pages_per_minute: float
+    classification_breakdown: dict[str, int] = Field(default_factory=dict)
+    status_breakdown: dict[str, int] = Field(default_factory=dict)
+    review_breakdown: dict[str, int] = Field(default_factory=dict)
     demo_disclaimer: str
 
 

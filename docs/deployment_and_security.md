@@ -6,16 +6,18 @@
 
 ## 1. Access Control & Isolation Model
 
-| Capability | Public Visitor (No Login) | Private Reviewer / Admin (Bearer Token) |
-| :--- | :---: | :---: |
-| `GET /health` | Allowed | Allowed |
-| `GET /public/samples` (pre-generated fictional catalog) | Allowed | Allowed |
-| `POST /public/process-sample` (isolated demo run, masked output, no DB write) | Allowed (Rate Limited) | Allowed |
-| `POST /auth/login` (PBKDF2-SHA256 verification) | Allowed (Rate Limited) | Allowed |
-| `POST /process` (arbitrary document upload -> SQLite) | **401 Unauthorized** | Allowed (Size & Rate Limited) |
-| `GET /documents`, `GET /documents/{id}` | **401 Unauthorized** | Allowed |
-| `GET /review-queue`, `POST /documents/{id}/review` | **401 Unauthorized** | Allowed (`actor_id` from token) |
-| `GET /metrics`, `GET /audit-logs` | **401 Unauthorized** | Allowed |
+| Capability | Public Visitor (No Login) | Customer (`customer` Role) | Reviewer / Admin (`reviewer` / `admin`) |
+| :--- | :---: | :---: | :---: |
+| `GET /`, `/demo`, `/customer`, `/reviewer`, `GET /health` | Allowed | Allowed | Allowed |
+| `GET /public/samples`, `/preview`, `/benchmarks` | Allowed | Allowed | Allowed |
+| `POST /public/process-sample` (isolated demo, no DB write) | Allowed (Rate Limited) | Allowed | Allowed |
+| `POST /auth/login`, `POST /auth/register` (customer only) | Allowed (Rate Limited) | Allowed | Allowed |
+| `POST /process` (document upload -> SQLite) | **401 Unauthorized** | Allowed (`owner_username` bound) | Allowed (Size & Rate Limited) |
+| `GET /documents`, `GET /documents/{id}` | **401 Unauthorized** | **Own records only** (`403` on others) | All records |
+| `GET /customer/metrics` | **401 Unauthorized** | **Own metrics only** | Allowed |
+| `GET /review-queue`, `POST /documents/{id}/review` | **401 Unauthorized** | **403 Forbidden** | Allowed (`actor_id` from token) |
+| `GET /metrics`, `GET /admin/analytics`, `GET /audit-logs` | **401 Unauthorized** | **403 Forbidden** | Allowed |
+| `GET/POST/PATCH /admin/users` | **401 Unauthorized** | **403 Forbidden** | **`admin` only** (`403` for `reviewer`) |
 
 ### Key Hardening Controls Applied
 1. **Isolated Public Demo (`GET /public/samples`, `POST /public/process-sample`):**
@@ -51,43 +53,34 @@
 | `PUBLIC_RATE_LIMIT_WINDOW_SEC` | No | `60` | Sliding window duration in seconds |
 | `LOGIN_RATE_LIMIT_REQUESTS` | No | `10` | Max `/auth/login` attempts per window per IP |
 | `LOGIN_RATE_LIMIT_WINDOW_SEC` | No | `60` | Login rate-limit window in seconds |
-| `SESSION_SECRET_KEY` | **Yes** | Ephemeral random (dev) | High-entropy secret (`>=32` chars) signing reviewer tokens |
+| `SESSION_SECRET_KEY` | **Yes** | Ephemeral random (dev) | High-entropy secret (`>=32` chars) signing portal tokens |
 | `SESSION_TTL_MINUTES` | No | `60` | Token expiration lifetime in minutes |
+| `CUSTOMER_USERNAME` | Optional | `""` | Demo customer login username (customers can also self-register) |
+| `CUSTOMER_PASSWORD_HASH` | Optional | `""` | PBKDF2 hash from `python -m src.security.auth` |
 | `REVIEWER_USERNAME` | **Yes** | `""` | Reviewer login username |
 | `REVIEWER_PASSWORD_HASH` | **Yes** | `""` | PBKDF2 hash from `python -m src.security.auth` |
-| `ADMIN_USERNAME` | Optional | `""` | Optional admin login username |
+| `ADMIN_USERNAME` | Optional | `""` | Optional admin login username (unlocks `/admin/users`) |
 | `ADMIN_PASSWORD_HASH` | Optional | `""` | Optional admin PBKDF2 hash |
 
 ---
 
-## 3. Deployment Instructions (Not Deployed Yet)
+## 3. Deployment Instructions (Free-Tier Docker Unified Service)
 
-### A. Backend — Render (`render.yaml` + `Dockerfile`)
-1. Generate a reviewer password hash interactively (never use CLI flags or commit hashes):
+### Unified Fintech Web + FastAPI Service — Render Free Tier (`render.yaml` + `Dockerfile`)
+1. Generate password hashes interactively (never use CLI flags or commit hashes):
    ```bash
    python -m src.security.auth
    ```
-   *(Optional: run a second time if configuring `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH`.)*
 2. Push your code to the `main` branch on GitHub (`git status` clean, no `.env`, `.db`, or `.streamlit/secrets.toml` tracked).
-3. In Render, create a Blueprint (or Web Service) from your GitHub repo using `render.yaml` (`runtime: docker`, `plan: starter`, `healthCheckPath: /health`).
-   - **Persistent Storage Requirement:** `render.yaml` mounts a 1 GB Render Persistent Disk at `/var/data` (`DATABASE_PATH=/var/data/kyc_records.db`, `--workers 1`). Render's Free web tier does **not** support persistent disks; without `plan: starter` (or external PostgreSQL), SQLite records and audit logs reset on restart.
-4. Set the secret/un-synced environment variables in the Render Dashboard (`sync: false` in `render.yaml`):
-   - `REVIEWER_USERNAME` (e.g., `reviewer_demo`)
-   - `REVIEWER_PASSWORD_HASH` (the `pbkdf2_sha256$310000$...` string from step 1)
-   - `CORS_ALLOWED_ORIGINS` (set temporarily to `http://localhost:8501` until step B gives you the live `https://<your-app>.streamlit.app` URL, then update it to that exact origin without any trailing slash or `*`)
-   - Optional: `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `TRUSTED_PROXY_CIDRS`
-   - `SESSION_SECRET_KEY` is auto-generated (`generateValue: true`, high-entropy >=32 chars) by `render.yaml`.
-5. Wait for the Render deploy to become healthy and verify `GET https://<your-render-service>.onrender.com/health` returns `"status": "ok"`, `"tesseract_available": true`, and `"auth_configured": true` (while `/docs` returns `404` in production).
-
-### B. Frontend — Streamlit Community Cloud (`.streamlit/config.toml`)
-1. In Streamlit Community Cloud, create a new app connected to your GitHub repo (`main` branch, main file path `app/dashboard.py`).
-2. Under **Advanced settings**, select **Python 3.13** (matching `requirements.txt`).
-3. In **App Settings → Secrets**, add:
-   ```toml
-   API_BASE_URL = "https://your-fastapi-backend.onrender.com"
-   ```
-   Setting `API_BASE_URL` in Streamlit Secrets automatically locks the dashboard backend connection so public visitors cannot change it.
-4. Copy the live Streamlit URL (e.g. `https://your-app.streamlit.app`), update `CORS_ALLOWED_ORIGINS` on Render to that exact origin, and re-check the Render backend.
+3. In Render, create a Blueprint (or Docker Web Service) from your GitHub repo using `render.yaml` (`runtime: docker`, `plan: free`, `healthCheckPath: /health`).
+   - **Free-Tier Storage Note:** `render.yaml` uses `plan: free` (zero cost) with `DATABASE_PATH=/tmp/kyc_records.db` (`--workers 1`), because Render Free services do not attach paid persistent disks (`starter` plan). Free-tier ephemeral SQLite resets on container spin-down/redeploy; upgrade to a Starter Persistent Disk (`/var/data/kyc_records.db`) or an external managed PostgreSQL database before storing persistent records.
+4. Set the secret environment variables in the Render Dashboard (`sync: false` in `render.yaml`):
+   - `CUSTOMER_USERNAME` & `CUSTOMER_PASSWORD_HASH`
+   - `REVIEWER_USERNAME` & `REVIEWER_PASSWORD_HASH`
+   - `ADMIN_USERNAME` & `ADMIN_PASSWORD_HASH`
+   - `CORS_ALLOWED_ORIGINS` (exact deployed HTTPS origin, e.g. `https://intelligent-kyc-platform.onrender.com`, without trailing slash or `*`)
+   - `SESSION_SECRET_KEY` is auto-generated (`generateValue: true`, `>=32` chars) by `render.yaml`.
+5. Wait for the Render deploy to become healthy and verify `GET https://<your-service>.onrender.com/health` returns `"status": "ok"`, `"tesseract_available": true`, `"tel"` in `"available_languages"`, and `"auth_configured": true` (while `/docs` returns `404` in production).
 
 ### C. Pre-Showcase Verification Checklist
 1. **Public Visitor Experience (Incognito / Other Device):** Confirm only `Public Synthetic Demo` and `Reviewer Login` appear, pre-generated fictional samples process with masked IDs (`******4829`), and unauthenticated API calls to `/documents` or `/review-queue` return `401`.

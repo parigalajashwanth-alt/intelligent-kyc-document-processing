@@ -41,11 +41,31 @@ def get_connection(db_path: Optional[Path] = None) -> sqlite3.Connection:
     return conn
 
 
+def _ensure_migrations(conn: sqlite3.Connection) -> None:
+    """Safely migrate existing SQLite databases created before multi-portal support."""
+    cols = {
+        row["name"]
+        for row in conn.execute("PRAGMA table_info(documents)").fetchall()
+    }
+    if "owner_username" not in cols:
+        conn.execute(
+            "ALTER TABLE documents ADD COLUMN owner_username TEXT NOT NULL DEFAULT 'system'"
+        )
+    if "owner_role" not in cols:
+        conn.execute(
+            "ALTER TABLE documents ADD COLUMN owner_role TEXT NOT NULL DEFAULT 'reviewer'"
+        )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_documents_owner ON documents (owner_username, id)"
+    )
+
+
 def init_db(db_path: Optional[Path] = None) -> Path:
-    """Initialize SQLite tables, indexes, and append-only audit triggers."""
+    """Initialize SQLite tables, indexes, migrations, and append-only audit triggers."""
     resolved_path = Path(db_path) if db_path is not None else get_settings().database_path
     with get_connection(resolved_path) as conn:
         conn.executescript(SCHEMA_SQL)
+        _ensure_migrations(conn)
         conn.commit()
     return resolved_path
 
@@ -77,6 +97,8 @@ def save_processing_result(
     extraction_result: dict[str, Any],
     validation_result: dict[str, Any],
     actor_id: str = "system",
+    owner_username: Optional[str] = None,
+    owner_role: str = "reviewer",
 ) -> str:
     """Persist processed document metadata, masked fields, and an audit event.
 
@@ -85,6 +107,7 @@ def save_processing_result(
     doc_ref_id = _generate_document_ref_id()
     safe_name = sanitize_filename(filename)
     now = utc_now_iso()
+    effective_owner = (owner_username or actor_id or "system").strip()
 
     document_type = str(
         validation_result.get("document_type")
@@ -102,15 +125,17 @@ def save_processing_result(
     conn.execute(
         """
         INSERT INTO documents (
-            document_ref_id, filename, file_type, mime_type, file_size_bytes,
+            document_ref_id, owner_username, owner_role, filename, file_type, mime_type, file_size_bytes,
             page_count, document_type, classification_confidence,
             classification_reasons_json, processing_status, review_status,
             average_ocr_confidence, processing_time_sec, pages_per_minute,
             validation_reasons_json, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             doc_ref_id,
+            effective_owner,
+            owner_role,
             safe_name,
             file_type,
             mime_type,
@@ -239,7 +264,7 @@ def get_document_record(
     """Retrieve a single document and its stored masked fields."""
     row = conn.execute(
         """
-        SELECT document_ref_id, filename, file_type, mime_type, file_size_bytes,
+        SELECT document_ref_id, owner_username, owner_role, filename, file_type, mime_type, file_size_bytes,
                page_count, document_type, classification_confidence,
                classification_reasons_json, processing_status, review_status,
                average_ocr_confidence, processing_time_sec, pages_per_minute,
@@ -255,6 +280,8 @@ def get_document_record(
     fields = _load_fields_for_document(conn, document_ref_id)
     record = DocumentRecord(
         document_ref_id=row["document_ref_id"],
+        owner_username=row["owner_username"] or "system",
+        owner_role=row["owner_role"] or "reviewer",
         filename=row["filename"],
         file_type=row["file_type"],
         mime_type=row["mime_type"],
@@ -280,6 +307,7 @@ def list_documents(
     conn: sqlite3.Connection,
     processing_status: Optional[str] = None,
     review_status: Optional[str] = None,
+    owner_username: Optional[str] = None,
     limit: int = 50,
 ) -> list[dict[str, Any]]:
     """List processed document summaries ordered newest-first."""
@@ -292,13 +320,16 @@ def list_documents(
     if review_status:
         conditions.append("review_status = ?")
         params.append(review_status)
+    if owner_username:
+        conditions.append("owner_username = ?")
+        params.append(owner_username)
 
     where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
     params.append(int(limit))
 
     rows = conn.execute(
         f"""
-        SELECT document_ref_id, filename, file_type, document_type,
+        SELECT document_ref_id, owner_username, owner_role, filename, file_type, document_type,
                classification_confidence, processing_status, review_status,
                average_ocr_confidence, processing_time_sec, pages_per_minute,
                created_at, updated_at
@@ -494,10 +525,14 @@ def apply_reviewer_action(
     return updated
 
 
-def get_summary_metrics(conn: sqlite3.Connection) -> dict[str, Any]:
+def get_summary_metrics(
+    conn: sqlite3.Connection, owner_username: Optional[str] = None
+) -> dict[str, Any]:
     """Return dashboard KPI counts and measured average CPU processing metrics."""
+    where_clause = "WHERE owner_username = ?" if owner_username else ""
+    params = (owner_username,) if owner_username else ()
     row = conn.execute(
-        """
+        f"""
         SELECT
             COUNT(*) AS total_documents,
             SUM(CASE WHEN processing_status IN ('auto_approved', 'reviewed_approved') THEN 1 ELSE 0 END) AS successfully_processed,
@@ -506,7 +541,9 @@ def get_summary_metrics(conn: sqlite3.Connection) -> dict[str, Any]:
             AVG(processing_time_sec) AS avg_processing_time_sec,
             AVG(pages_per_minute) AS avg_pages_per_minute
         FROM documents
-        """
+        {where_clause}
+        """,
+        params,
     ).fetchone()
 
     total = int(row["total_documents"] or 0)
@@ -518,3 +555,133 @@ def get_summary_metrics(conn: sqlite3.Connection) -> dict[str, Any]:
         "avg_processing_time_sec": round(float(row["avg_processing_time_sec"] or 0.0), 4),
         "avg_pages_per_minute": round(float(row["avg_pages_per_minute"] or 0.0), 2),
     }
+
+
+def get_admin_analytics(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Return aggregated classification, status, and reviewer workload analytics."""
+    summary = get_summary_metrics(conn)
+    type_rows = conn.execute(
+        """
+        SELECT document_type, COUNT(*) AS count
+        FROM documents
+        GROUP BY document_type
+        ORDER BY count DESC
+        """
+    ).fetchall()
+    status_rows = conn.execute(
+        """
+        SELECT processing_status, COUNT(*) AS count
+        FROM documents
+        GROUP BY processing_status
+        ORDER BY count DESC
+        """
+    ).fetchall()
+    review_rows = conn.execute(
+        """
+        SELECT review_status, COUNT(*) AS count
+        FROM documents
+        GROUP BY review_status
+        ORDER BY count DESC
+        """
+    ).fetchall()
+    return {
+        **summary,
+        "classification_breakdown": {r["document_type"]: int(r["count"]) for r in type_rows},
+        "status_breakdown": {r["processing_status"]: int(r["count"]) for r in status_rows},
+        "review_breakdown": {r["review_status"]: int(r["count"]) for r in review_rows},
+    }
+
+
+def create_user_record(
+    conn: sqlite3.Connection,
+    username: str,
+    role: str,
+    password_hash: str,
+    display_name: str = "",
+) -> dict[str, Any]:
+    """Create a user record in SQLite (used for customer signup and admin-managed users)."""
+    clean_user = username.strip()
+    now = utc_now_iso()
+    conn.execute(
+        """
+        INSERT INTO users (username, role, password_hash, display_name, is_active, created_at)
+        VALUES (?, ?, ?, ?, 1, ?)
+        """,
+        (clean_user, role, password_hash, display_name.strip() or clean_user, now),
+    )
+    conn.commit()
+    return {
+        "username": clean_user,
+        "role": role,
+        "display_name": display_name.strip() or clean_user,
+        "is_active": True,
+        "created_at": now,
+    }
+
+
+def get_db_user_auth_entry(
+    conn: sqlite3.Connection, username: str
+) -> Optional[tuple[str, str]]:
+    """Return (role, password_hash) for an active SQLite user, or None."""
+    row = conn.execute(
+        """
+        SELECT role, password_hash, is_active
+        FROM users
+        WHERE username = ?
+        """,
+        (username.strip(),),
+    ).fetchone()
+    if row is None or not bool(row["is_active"]):
+        return None
+    return str(row["role"]), str(row["password_hash"])
+
+
+def list_user_records(
+    conn: sqlite3.Connection,
+    configured_users: Optional[dict[str, tuple[str, str]]] = None,
+) -> list[dict[str, Any]]:
+    """List active/managed users without exposing password hashes."""
+    doc_counts = {
+        row["owner_username"]: int(row["cnt"])
+        for row in conn.execute(
+            "SELECT owner_username, COUNT(*) AS cnt FROM documents GROUP BY owner_username"
+        ).fetchall()
+    }
+    users_by_name: dict[str, dict[str, Any]] = {}
+    for uname, (role, _hash) in (configured_users or {}).items():
+        users_by_name[uname] = {
+            "username": uname,
+            "role": role,
+            "display_name": uname,
+            "source": "env",
+            "is_active": True,
+            "document_count": doc_counts.get(uname, 0),
+            "created_at": None,
+        }
+    rows = conn.execute(
+        "SELECT username, role, display_name, is_active, created_at FROM users ORDER BY id ASC"
+    ).fetchall()
+    for r in rows:
+        uname = r["username"]
+        users_by_name[uname] = {
+            "username": uname,
+            "role": r["role"],
+            "display_name": r["display_name"] or uname,
+            "source": "database",
+            "is_active": bool(r["is_active"]),
+            "document_count": doc_counts.get(uname, 0),
+            "created_at": r["created_at"],
+        }
+    return list(users_by_name.values())
+
+
+def set_user_active_status(
+    conn: sqlite3.Connection, username: str, is_active: bool
+) -> bool:
+    """Enable or disable a database-managed user account."""
+    cursor = conn.execute(
+        "UPDATE users SET is_active = ? WHERE username = ?",
+        (1 if is_active else 0, username.strip()),
+    )
+    conn.commit()
+    return cursor.rowcount > 0

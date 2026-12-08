@@ -1,0 +1,641 @@
+{
+  "baseline": {
+    "mode": "baseline_no_advanced_prep",
+    "total_documents": 16,
+    "total_pages": 17,
+    "classification_accuracy": 1.0,
+    "classification_correct": 16,
+    "overall_field_metrics": {
+      "tp": 53,
+      "fp": 1,
+      "fn": 2,
+      "precision": 0.9815,
+      "recall": 0.9636,
+      "f1": 0.9725
+    },
+    "per_field_metrics": {
+      "name": {
+        "tp": 14,
+        "fp": 1,
+        "fn": 1,
+        "precision": 0.9333,
+        "recall": 0.9333,
+        "f1": 0.9333
+      },
+      "date": {
+        "tp": 14,
+        "fp": 0,
+        "fn": 1,
+        "precision": 1.0,
+        "recall": 0.9333,
+        "f1": 0.9655
+      },
+      "id_number": {
+        "tp": 11,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "address": {
+        "tp": 14,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      }
+    },
+    "stp_rate_all_docs": 0.625,
+    "stp_rate_valid_complete_docs": 0.8333,
+    "human_review_rate": 0.375,
+    "language_fallback_docs": 0,
+    "status_counts": {
+      "auto_approved": 10,
+      "manual_review": 6,
+      "rejected": 0
+    },
+    "cpu_performance": {
+      "total_pipeline_time_sec": 3.3057,
+      "avg_time_per_page_sec": 0.1601,
+      "max_time_per_page_sec": 0.2152,
+      "pages_per_minute": 308.56,
+      "meets_under_3s_per_page": true
+    },
+    "documents": [
+      {
+        "filename": "sample_form.png",
+        "quality_tag": "clean",
+        "expected_type": "form",
+        "predicted_type": "form",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.292,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9337,
+        "mismatches": []
+      },
+      {
+        "filename": "sample_receipt.png",
+        "quality_tag": "clean",
+        "expected_type": "receipt",
+        "predicted_type": "receipt",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.2123,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9343,
+        "mismatches": []
+      },
+      {
+        "filename": "sample_id_card.png",
+        "quality_tag": "clean",
+        "expected_type": "id_card",
+        "predicted_type": "id_card",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.179,
+        "pages": 1,
+        "avg_ocr_confidence": 0.953,
+        "mismatches": []
+      },
+      {
+        "filename": "sample_letter.png",
+        "quality_tag": "clean",
+        "expected_type": "letter",
+        "predicted_type": "letter",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.216,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9356,
+        "mismatches": []
+      },
+      {
+        "filename": "form_varied_labels.jpg",
+        "quality_tag": "jpeg_varied_labels",
+        "expected_type": "form",
+        "predicted_type": "form",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.2035,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9462,
+        "mismatches": []
+      },
+      {
+        "filename": "form_skewed.png",
+        "quality_tag": "skewed",
+        "expected_type": "form",
+        "predicted_type": "form",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.2086,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9206,
+        "mismatches": []
+      },
+      {
+        "filename": "form_missing_id.png",
+        "quality_tag": "missing_fields",
+        "expected_type": "form",
+        "predicted_type": "form",
+        "expected_status": "manual_review",
+        "actual_status": "manual_review",
+        "doc_time_sec": 0.1819,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9415,
+        "mismatches": []
+      },
+      {
+        "filename": "form_multipage.pdf",
+        "quality_tag": "multipage_pdf",
+        "expected_type": "form",
+        "predicted_type": "form",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.333,
+        "pages": 2,
+        "avg_ocr_confidence": 0.935,
+        "mismatches": []
+      },
+      {
+        "filename": "receipt_no_name.jpg",
+        "quality_tag": "jpeg_optional_missing",
+        "expected_type": "receipt",
+        "predicted_type": "receipt",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.1802,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9271,
+        "mismatches": []
+      },
+      {
+        "filename": "receipt_low_contrast.png",
+        "quality_tag": "low_contrast",
+        "expected_type": "receipt",
+        "predicted_type": "receipt",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.1954,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9469,
+        "mismatches": []
+      },
+      {
+        "filename": "receipt_missing_date.png",
+        "quality_tag": "missing_fields",
+        "expected_type": "receipt",
+        "predicted_type": "receipt",
+        "expected_status": "manual_review",
+        "actual_status": "manual_review",
+        "doc_time_sec": 0.1863,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9455,
+        "mismatches": []
+      },
+      {
+        "filename": "id_card_compact.jpg",
+        "quality_tag": "compact_jpeg",
+        "expected_type": "id_card",
+        "predicted_type": "id_card",
+        "expected_status": "auto_approved",
+        "actual_status": "manual_review",
+        "doc_time_sec": 0.163,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9511,
+        "mismatches": [
+          "date: missed"
+        ]
+      },
+      {
+        "filename": "id_card_skewed_blur.png",
+        "quality_tag": "skewed_blurry",
+        "expected_type": "id_card",
+        "predicted_type": "id_card",
+        "expected_status": "auto_approved",
+        "actual_status": "manual_review",
+        "doc_time_sec": 0.1629,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9058,
+        "mismatches": []
+      },
+      {
+        "filename": "id_card_invalid_id.png",
+        "quality_tag": "invalid_id",
+        "expected_type": "id_card",
+        "predicted_type": "id_card",
+        "expected_status": "manual_review",
+        "actual_status": "manual_review",
+        "doc_time_sec": 0.168,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9477,
+        "mismatches": [
+          "name: mismatch (got 'Deepa lyer')"
+        ]
+      },
+      {
+        "filename": "letter_signature_fallback.png",
+        "quality_tag": "signature_fallback",
+        "expected_type": "letter",
+        "predicted_type": "letter",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.2154,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9494,
+        "mismatches": []
+      },
+      {
+        "filename": "letter_missing_address.pdf",
+        "quality_tag": "pdf_missing_fields",
+        "expected_type": "letter",
+        "predicted_type": "letter",
+        "expected_status": "manual_review",
+        "actual_status": "manual_review",
+        "doc_time_sec": 0.2082,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9419,
+        "mismatches": []
+      }
+    ]
+  },
+  "proposed": {
+    "mode": "proposed",
+    "total_documents": 16,
+    "total_pages": 17,
+    "classification_accuracy": 1.0,
+    "classification_correct": 16,
+    "overall_field_metrics": {
+      "tp": 53,
+      "fp": 1,
+      "fn": 2,
+      "precision": 0.9815,
+      "recall": 0.9636,
+      "f1": 0.9725
+    },
+    "per_field_metrics": {
+      "name": {
+        "tp": 14,
+        "fp": 1,
+        "fn": 1,
+        "precision": 0.9333,
+        "recall": 0.9333,
+        "f1": 0.9333
+      },
+      "date": {
+        "tp": 14,
+        "fp": 0,
+        "fn": 1,
+        "precision": 1.0,
+        "recall": 0.9333,
+        "f1": 0.9655
+      },
+      "id_number": {
+        "tp": 11,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "address": {
+        "tp": 14,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      }
+    },
+    "stp_rate_all_docs": 0.6875,
+    "stp_rate_valid_complete_docs": 0.9167,
+    "human_review_rate": 0.3125,
+    "language_fallback_docs": 0,
+    "status_counts": {
+      "auto_approved": 11,
+      "manual_review": 5,
+      "rejected": 0
+    },
+    "cpu_performance": {
+      "total_pipeline_time_sec": 3.3855,
+      "avg_time_per_page_sec": 0.1676,
+      "max_time_per_page_sec": 0.2077,
+      "pages_per_minute": 301.28,
+      "meets_under_3s_per_page": true
+    },
+    "documents": [
+      {
+        "filename": "sample_form.png",
+        "quality_tag": "clean",
+        "expected_type": "form",
+        "predicted_type": "form",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.2074,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9337,
+        "mismatches": []
+      },
+      {
+        "filename": "sample_receipt.png",
+        "quality_tag": "clean",
+        "expected_type": "receipt",
+        "predicted_type": "receipt",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.2309,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9343,
+        "mismatches": []
+      },
+      {
+        "filename": "sample_id_card.png",
+        "quality_tag": "clean",
+        "expected_type": "id_card",
+        "predicted_type": "id_card",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.1759,
+        "pages": 1,
+        "avg_ocr_confidence": 0.953,
+        "mismatches": []
+      },
+      {
+        "filename": "sample_letter.png",
+        "quality_tag": "clean",
+        "expected_type": "letter",
+        "predicted_type": "letter",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.2398,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9356,
+        "mismatches": []
+      },
+      {
+        "filename": "form_varied_labels.jpg",
+        "quality_tag": "jpeg_varied_labels",
+        "expected_type": "form",
+        "predicted_type": "form",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.2117,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9462,
+        "mismatches": []
+      },
+      {
+        "filename": "form_skewed.png",
+        "quality_tag": "skewed",
+        "expected_type": "form",
+        "predicted_type": "form",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.216,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9423,
+        "mismatches": []
+      },
+      {
+        "filename": "form_missing_id.png",
+        "quality_tag": "missing_fields",
+        "expected_type": "form",
+        "predicted_type": "form",
+        "expected_status": "manual_review",
+        "actual_status": "manual_review",
+        "doc_time_sec": 0.2042,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9415,
+        "mismatches": []
+      },
+      {
+        "filename": "form_multipage.pdf",
+        "quality_tag": "multipage_pdf",
+        "expected_type": "form",
+        "predicted_type": "form",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.3373,
+        "pages": 2,
+        "avg_ocr_confidence": 0.935,
+        "mismatches": []
+      },
+      {
+        "filename": "receipt_no_name.jpg",
+        "quality_tag": "jpeg_optional_missing",
+        "expected_type": "receipt",
+        "predicted_type": "receipt",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.1913,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9271,
+        "mismatches": []
+      },
+      {
+        "filename": "receipt_low_contrast.png",
+        "quality_tag": "low_contrast",
+        "expected_type": "receipt",
+        "predicted_type": "receipt",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.1927,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9469,
+        "mismatches": []
+      },
+      {
+        "filename": "receipt_missing_date.png",
+        "quality_tag": "missing_fields",
+        "expected_type": "receipt",
+        "predicted_type": "receipt",
+        "expected_status": "manual_review",
+        "actual_status": "manual_review",
+        "doc_time_sec": 0.1961,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9455,
+        "mismatches": []
+      },
+      {
+        "filename": "id_card_compact.jpg",
+        "quality_tag": "compact_jpeg",
+        "expected_type": "id_card",
+        "predicted_type": "id_card",
+        "expected_status": "auto_approved",
+        "actual_status": "manual_review",
+        "doc_time_sec": 0.1778,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9511,
+        "mismatches": [
+          "date: missed"
+        ]
+      },
+      {
+        "filename": "id_card_skewed_blur.png",
+        "quality_tag": "skewed_blurry",
+        "expected_type": "id_card",
+        "predicted_type": "id_card",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.1869,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9462,
+        "mismatches": []
+      },
+      {
+        "filename": "id_card_invalid_id.png",
+        "quality_tag": "invalid_id",
+        "expected_type": "id_card",
+        "predicted_type": "id_card",
+        "expected_status": "manual_review",
+        "actual_status": "manual_review",
+        "doc_time_sec": 0.1709,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9477,
+        "mismatches": [
+          "name: mismatch (got 'Deepa lyer')"
+        ]
+      },
+      {
+        "filename": "letter_signature_fallback.png",
+        "quality_tag": "signature_fallback",
+        "expected_type": "letter",
+        "predicted_type": "letter",
+        "expected_status": "auto_approved",
+        "actual_status": "auto_approved",
+        "doc_time_sec": 0.2256,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9494,
+        "mismatches": []
+      },
+      {
+        "filename": "letter_missing_address.pdf",
+        "quality_tag": "pdf_missing_fields",
+        "expected_type": "letter",
+        "predicted_type": "letter",
+        "expected_status": "manual_review",
+        "actual_status": "manual_review",
+        "doc_time_sec": 0.221,
+        "pages": 1,
+        "avg_ocr_confidence": 0.9419,
+        "mismatches": []
+      }
+    ]
+  },
+  "stage_profile": {
+    "pages_profiled": 17,
+    "avg_load_decode_sec": 0.0045,
+    "avg_opencv_preprocess_sec": 0.0136,
+    "avg_tesseract_ocr_sec": 0.1537,
+    "avg_extract_validate_sec": 0.0005
+  },
+  "extended_telugu_suite": {
+    "mode": "proposed",
+    "total_documents": 2,
+    "total_pages": 2,
+    "classification_accuracy": 0.5,
+    "classification_correct": 1,
+    "overall_field_metrics": {
+      "tp": 4,
+      "fp": 1,
+      "fn": 4,
+      "precision": 0.8,
+      "recall": 0.5,
+      "f1": 0.6154
+    },
+    "per_field_metrics": {
+      "name": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 2,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0
+      },
+      "date": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "id_number": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "address": {
+        "tp": 0,
+        "fp": 1,
+        "fn": 2,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0
+      }
+    },
+    "stp_rate_all_docs": 0.0,
+    "stp_rate_valid_complete_docs": 0.0,
+    "human_review_rate": 1.0,
+    "language_fallback_docs": 2,
+    "status_counts": {
+      "auto_approved": 0,
+      "manual_review": 2,
+      "rejected": 0
+    },
+    "cpu_performance": {
+      "total_pipeline_time_sec": 0.3461,
+      "avg_time_per_page_sec": 0.1391,
+      "max_time_per_page_sec": 0.1529,
+      "pages_per_minute": 346.72,
+      "meets_under_3s_per_page": true
+    },
+    "documents": [
+      {
+        "filename": "telugu_bilingual_form.png",
+        "quality_tag": "telugu_bilingual_form",
+        "expected_type": "form",
+        "predicted_type": "form",
+        "expected_status": "auto_approved",
+        "actual_status": "manual_review",
+        "doc_time_sec": 0.1864,
+        "pages": 1,
+        "avg_ocr_confidence": 0.5929,
+        "mismatches": [
+          "name: missed",
+          "address: mismatch (got 'a9 St: 5 Hard')"
+        ]
+      },
+      {
+        "filename": "telugu_id_card.png",
+        "quality_tag": "telugu_id_card",
+        "expected_type": "id_card",
+        "predicted_type": "unknown",
+        "expected_status": "auto_approved",
+        "actual_status": "manual_review",
+        "doc_time_sec": 0.1597,
+        "pages": 1,
+        "avg_ocr_confidence": 0.5616,
+        "mismatches": [
+          "name: missed",
+          "address: missed"
+        ]
+      }
+    ],
+    "tel_pack_installed": false
+  },
+  "external_datasets": {
+    "funsd": "Pending \u2014 not bundled due to non-commercial research licence (datasets/dataset_info.md)",
+    "sroie": "Pending \u2014 not bundled due to ICDAR RRC registration/licence terms (datasets/dataset_info.md)"
+  },
+  "available_ocr_languages": [
+    "eng",
+    "osd"
+  ]
+}

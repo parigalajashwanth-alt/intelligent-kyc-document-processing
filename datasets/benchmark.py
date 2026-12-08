@@ -12,6 +12,7 @@ import pytesseract
 from src.config import PROJECT_ROOT
 from src.extraction import extract_document_info
 from src.ocr_engine import (
+    get_available_ocr_languages,
     load_image_from_bytes,
     load_pdf_pages,
     preprocess_image,
@@ -21,6 +22,7 @@ from src.ocr_engine import (
 from src.validation import validate_and_route_document
 
 SAMPLE_DIR = PROJECT_ROOT / "datasets" / "sample"
+EXTENDED_DIR = PROJECT_ROOT / "datasets" / "extended"
 FIELDS = ("name", "date", "id_number", "address")
 
 
@@ -65,6 +67,7 @@ def _normalize_text(val: str | None) -> str | None:
 def run_pipeline_evaluation(
     sample_dir: Path = SAMPLE_DIR,
     enable_advanced_preprocessing: bool = True,
+    languages: str = "eng",
 ) -> dict[str, Any]:
     """Evaluate classification accuracy, field F1, STP rate, and CPU speed."""
     gt_path = sample_dir / "ground_truth.json"
@@ -78,6 +81,7 @@ def run_pipeline_evaluation(
     rejected_count = 0
     complete_docs_count = 0
     complete_docs_auto_approved = 0
+    fallback_count = 0
 
     per_field = {f: FieldCounts() for f in FIELDS}
     overall = FieldCounts()
@@ -90,8 +94,11 @@ def run_pipeline_evaluation(
         start = time.perf_counter()
         ocr_res = process_document_file(
             file_path,
+            languages=languages,
             enable_advanced_preprocessing=enable_advanced_preprocessing,
         )
+        if ocr_res.language_fallback_used:
+            fallback_count += 1
         extracted = extract_document_info(ocr_res)
         validated = validate_and_route_document(extracted)
         doc_elapsed = round(time.perf_counter() - start, 4)
@@ -185,6 +192,10 @@ def run_pipeline_evaluation(
         )
         if complete_docs_count
         else 0.0,
+        "human_review_rate": round(manual_review_count / total_docs, 4)
+        if total_docs
+        else 0.0,
+        "language_fallback_docs": fallback_count,
         "status_counts": {
             "auto_approved": auto_approved_count,
             "manual_review": manual_review_count,
@@ -256,8 +267,11 @@ def profile_pipeline_stages(sample_dir: Path = SAMPLE_DIR) -> dict[str, float]:
     }
 
 
-def run_full_benchmark(sample_dir: Path = SAMPLE_DIR) -> dict[str, Any]:
-    """Compare baseline vs proposed system and profile CPU pipeline stages."""
+def run_full_benchmark(
+    sample_dir: Path = SAMPLE_DIR,
+    extended_dir: Path = EXTENDED_DIR,
+) -> dict[str, Any]:
+    """Compare baseline vs proposed system, profile CPU stages, and note external scope."""
     baseline = run_pipeline_evaluation(
         sample_dir=sample_dir, enable_advanced_preprocessing=False
     )
@@ -265,13 +279,117 @@ def run_full_benchmark(sample_dir: Path = SAMPLE_DIR) -> dict[str, Any]:
         sample_dir=sample_dir, enable_advanced_preprocessing=True
     )
     stage_profile = profile_pipeline_stages(sample_dir=sample_dir)
+
+    available_langs = get_available_ocr_languages()
+    tel_installed = "tel" in available_langs
+    extended_eval: dict[str, Any] | None = None
+    if (extended_dir / "ground_truth.json").is_file():
+        extended_eval = run_pipeline_evaluation(
+            sample_dir=extended_dir,
+            enable_advanced_preprocessing=True,
+            languages="eng+tel",
+        )
+        extended_eval["tel_pack_installed"] = tel_installed
+
     return {
         "baseline": baseline,
         "proposed": proposed,
         "stage_profile": stage_profile,
+        "extended_telugu_suite": extended_eval,
+        "external_datasets": {
+            "funsd": "Pending — not bundled due to non-commercial research licence (datasets/dataset_info.md)",
+            "sroie": "Pending — not bundled due to ICDAR RRC registration/licence terms (datasets/dataset_info.md)",
+        },
+        "available_ocr_languages": available_langs,
     }
+
+
+def render_markdown_report(report: dict[str, Any]) -> str:
+    """Format reproducible benchmark results into Markdown."""
+    b = report["baseline"]
+    p = report["proposed"]
+    sp = report["stage_profile"]
+    ext = report.get("extended_telugu_suite")
+    langs = ", ".join(report.get("available_ocr_languages") or [])
+
+    lines = [
+        "# Benchmark & Evaluation Report",
+        "",
+        "> **Scope & Honesty Notice:** Metrics below were measured locally via `python -m datasets.benchmark` using 100% fictional synthetic KYC documents (`datasets/sample/`). External datasets (**FUNSD** and **SROIE**) are **Pending** (not downloaded/bundled due to licensing terms in `datasets/dataset_info.md`).",
+        "",
+        "## 1. Core Synthetic Suite Comparison (`datasets/sample/`)",
+        "",
+        f"- **Total Documents:** {p['total_documents']} across **{p['total_pages']} pages**",
+        f"- **Installed Tesseract Languages:** `{langs}`",
+        "",
+        "| Metric | Baseline (No Adv. Prep.) | Proposed System | Target / Notes |",
+        "| :--- | :---: | :---: | :--- |",
+        f"| **Classification Accuracy** | `{b['classification_accuracy']*100:.2f}%` (`{b['classification_correct']}/{b['total_documents']}`) | `{p['classification_accuracy']*100:.2f}%` (`{p['classification_correct']}/{p['total_documents']}`) | Separate from Field F1 |",
+        f"| **Field Precision (Micro)** | `{b['overall_field_metrics']['precision']:.4f}` | `{p['overall_field_metrics']['precision']:.4f}` | Across `name`, `date`, `id_number`, `address` |",
+        f"| **Field Recall (Micro)** | `{b['overall_field_metrics']['recall']:.4f}` | `{p['overall_field_metrics']['recall']:.4f}` | Target F1 >= `0.85` |",
+        f"| **Field F1 Score (Micro)** | `{b['overall_field_metrics']['f1']:.4f}` | **`{p['overall_field_metrics']['f1']:.4f}`** | Synthetic suite |",
+        f"| **STP Rate (Complete Docs)** | `{b['stp_rate_valid_complete_docs']*100:.2f}%` | **`{p['stp_rate_valid_complete_docs']*100:.2f}%`** | Valid complete docs auto-approved |",
+        f"| **Human Review Rate (All Docs)** | `{b['human_review_rate']*100:.2f}%` | `{p['human_review_rate']*100:.2f}%` | Includes intentional incomplete/invalid docs |",
+        f"| **Avg CPU Time / Page** | `{b['cpu_performance']['avg_time_per_page_sec']:.4f} s` | **`{p['cpu_performance']['avg_time_per_page_sec']:.4f} s`** | Target `< 3.0 s` (`{p['cpu_performance']['max_time_per_page_sec']:.4f} s` max) |",
+        f"| **CPU Throughput** | `{b['cpu_performance']['pages_per_minute']:.2f} ppm` | **`{p['cpu_performance']['pages_per_minute']:.2f} ppm`** | Pages processed per minute |",
+        "",
+        "### Per-Field Breakdown (Proposed System)",
+        "",
+        "| Field | TP | FP | FN | Precision | Recall | F1 |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+    ]
+    for fname in FIELDS:
+        fm = p["per_field_metrics"][fname]
+        lines.append(
+            f"| `{fname}` | {fm['tp']} | {fm['fp']} | {fm['fn']} | `{fm['precision']:.4f}` | `{fm['recall']:.4f}` | `{fm['f1']:.4f}` |"
+        )
+
+    lines.extend([
+        "",
+        "## 2. CPU Stage Profiling",
+        "",
+        "| Stage | Avg Time / Page (s) |",
+        "| :--- | :---: |",
+        f"| Image Decode / PDF Rasterization | `{sp['avg_load_decode_sec']:.4f} s` |",
+        f"| OpenCV Preprocessing | `{sp['avg_opencv_preprocess_sec']:.4f} s` |",
+        f"| Tesseract OCR | `{sp['avg_tesseract_ocr_sec']:.4f} s` |",
+        f"| Classification + Extraction + Validation | `{sp['avg_extract_validate_sec']:.4f} s` |",
+        "",
+        "## 3. Separate Telugu / Bilingual Synthetic Check (`datasets/extended/`)",
+        "",
+    ])
+    if ext:
+        tel_status = "Installed (`tel`)" if ext.get("tel_pack_installed") else "Not installed locally (`eng` fallback triggered -> routed safely to `manual_review`)"
+        lines.extend([
+            f"- **Telugu Language Pack Status:** {tel_status}",
+            f"- **Documents Evaluated:** {ext['total_documents']} | **Fallback Triggered:** {ext['language_fallback_docs']} | **Human Review Rate:** `{ext['human_review_rate']*100:.2f}%`",
+            f"- **Field F1 (with current local tessdata):** `{ext['overall_field_metrics']['f1']:.4f}`",
+        ])
+    else:
+        lines.append("- Not generated yet.")
+
+    lines.extend([
+        "",
+        "## 4. External Datasets",
+        "",
+        f"- **FUNSD:** {report['external_datasets']['funsd']}",
+        f"- **SROIE:** {report['external_datasets']['sroie']}",
+    ])
+    return "\n".join(lines) + "\n"
+
+
+def save_benchmark_reports(report: dict[str, Any]) -> tuple[Path, Path]:
+    """Write reproducible JSON and Markdown benchmark reports under docs/."""
+    docs_dir = PROJECT_ROOT / "docs"
+    docs_dir.mkdir(parents=True, exist_ok=True)
+    json_path = docs_dir / "benchmark_report.json"
+    md_path = docs_dir / "test_report.md"
+    json_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    md_path.write_text(render_markdown_report(report), encoding="utf-8")
+    return json_path, md_path
 
 
 if __name__ == "__main__":
     report = run_full_benchmark()
+    save_benchmark_reports(report)
     print(json.dumps(report, indent=2))

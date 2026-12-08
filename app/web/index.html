@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VeriFlow KYC — Intelligent BFSI Document Processing</title>
+  <link rel="stylesheet" href="/web-assets/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="/" data-portal="demo">
+        <span class="brand-mark" aria-hidden="true">VF</span>
+        <span>
+          <strong>VeriFlow KYC</strong>
+          <small>BFSI Document Intelligence</small>
+        </span>
+      </a>
+
+      <nav class="portal-nav" aria-label="Primary portals">
+        <button type="button" class="nav-tab active" data-portal="demo">Public Demo</button>
+        <button type="button" class="nav-tab" data-portal="customer">Customer Portal</button>
+        <button type="button" class="nav-tab" data-portal="reviewer">Reviewer &amp; Admin</button>
+      </nav>
+
+      <div class="topbar-meta">
+        <span id="healthBadge" class="status-pill pill-neutral">Checking API...</span>
+        <span id="sessionBadge" class="status-pill pill-outline hidden"></span>
+        <button type="button" id="globalSignOutBtn" class="btn btn-ghost btn-sm hidden">Sign Out</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="disclaimer-bar">
+    <div class="container disclaimer-inner">
+      <span class="badge-tag">HACKATHON DEMO</span>
+      <p>
+        Synthetic &amp; educational BFSI prototype only. Not official government identity verification or banking KYC compliance.
+        Sensitive ID numbers are masked in UI, logs, and SQLite storage; raw document images are never stored permanently.
+      </p>
+    </div>
+  </div>
+
+  <main class="container main-shell">
+    <!-- ========================================================= -->
+    <!-- PORTAL 1: PUBLIC DEMO / VISITOR PORTAL                    -->
+    <!-- ========================================================= -->
+    <section id="portal-demo" class="portal-section">
+      <div class="hero-card">
+        <div class="hero-content">
+          <div class="eyebrow">PS-03 · BFSI Automated Document AI</div>
+          <h1>Automated KYC Document Extraction, Validation &amp; Human Review</h1>
+          <p class="hero-lead">
+            End-to-end document intelligence powered by OpenCV preprocessing, Tesseract OCR, explainable rule classification,
+            structured field extraction, and role-isolated human-in-the-loop governance.
+          </p>
+          <div class="hero-actions">
+            <a href="#live-demo-workbench" class="btn btn-primary">Launch Live Synthetic Demo</a>
+            <button type="button" class="btn btn-secondary" data-goto="customer">Customer Portal</button>
+            <button type="button" class="btn btn-outline-light" data-goto="reviewer">Reviewer / Admin Login</button>
+          </div>
+        </div>
+        <div class="hero-stats-grid" id="heroBenchmarks">
+          <div class="stat-tile">
+            <span class="stat-label">Classification Accuracy</span>
+            <strong class="stat-value" id="benchClsAcc">100.0%</strong>
+            <span class="stat-sub">16-doc synthetic suite</span>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-label">Field-Level F1</span>
+            <strong class="stat-value" id="benchF1">0.9725</strong>
+            <span class="stat-sub">Target &ge; 0.85 (synthetic)</span>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-label">CPU Latency / Page</span>
+            <strong class="stat-value" id="benchLatency">0.17 s</strong>
+            <span class="stat-sub">Target &lt; 3.0 s/page</span>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-label">Complete-Doc STP</span>
+            <strong class="stat-value" id="benchStp">91.7%</strong>
+            <span class="stat-sub">FUNSD/SROIE external pending</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-4 section-gap">
+        <article class="info-card">
+          <div class="step-num">01</div>
+          <h3>Preprocess &amp; Quality Check</h3>
+          <p>Detects blur (Laplacian), estimates &amp; corrects scan tilt via contour deskewing, scales resolution, and applies CLAHE enhancement.</p>
+        </article>
+        <article class="info-card">
+          <div class="step-num">02</div>
+          <h3>Real OCR &amp; Coordinates</h3>
+          <p>Rasterizes multi-page PDFs (200 DPI) and runs Tesseract OCR to capture word-level confidences and exact pixel bounding boxes.</p>
+        </article>
+        <article class="info-card">
+          <div class="step-num">03</div>
+          <h3>Classify &amp; Extract</h3>
+          <p>Categorizes Forms, Receipts, ID-style Cards, and Letters with transparent signals, extracting Name, Date, ID Number, and Address.</p>
+        </article>
+        <article class="info-card">
+          <div class="step-num">04</div>
+          <h3>Validate, Mask &amp; Route</h3>
+          <p>Enforces calendar, format, cross-field, and confidence rules; masks IDs everywhere and routes exceptions to human reviewers.</p>
+        </article>
+      </div>
+
+      <div class="card section-gap">
+        <div class="card-header-row">
+          <div>
+            <h2>Supported Document Types &amp; Architecture</h2>
+            <p class="muted">Explainable category rules with safe <code>unknown</code> / ambiguous fallback routing</p>
+          </div>
+          <span class="status-pill pill-info">JPG · JPEG · PNG · Multi-Page PDF</span>
+        </div>
+        <div class="doc-types-grid">
+          <div class="doc-type-chip">
+            <strong>KYC Form</strong>
+            <span>Mandatory: Name, Date, ID No., Address</span>
+          </div>
+          <div class="doc-type-chip">
+            <strong>Payment Receipt</strong>
+            <span>Mandatory: Date, Address (ignores bill/order IDs)</span>
+          </div>
+          <div class="doc-type-chip">
+            <strong>ID-Style Card</strong>
+            <span>Mandatory: Name, Date, ID No.</span>
+          </div>
+          <div class="doc-type-chip">
+            <strong>Official Letter</strong>
+            <span>Mandatory: Name, Date, Address</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Public Synthetic Demo Workbench -->
+      <div id="live-demo-workbench" class="card section-gap">
+        <div class="card-header-row">
+          <div>
+            <h2>Live Public Synthetic Document Demo</h2>
+            <p class="muted">
+              Select a pre-generated fictional sample to run the real FastAPI OCR, extraction, and validation pipeline.
+              Public demo runs are strictly isolated and never saved to reviewer databases.
+            </p>
+          </div>
+          <span class="status-pill pill-success">Isolated Sandbox · Rate Limited</span>
+        </div>
+
+        <div class="demo-controls-grid">
+          <div class="form-group">
+            <label for="publicSampleSelect">Pre-Generated Fictional Sample</label>
+            <select id="publicSampleSelect" class="input"></select>
+          </div>
+          <div class="form-group">
+            <label for="publicLangSelect">OCR Language Mode</label>
+            <select id="publicLangSelect" class="input">
+              <option value="eng">English (eng)</option>
+              <option value="eng+tel">English + Telugu (eng+tel / fallback test)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="publicThresholdRange">Confidence Threshold: <strong id="publicThresholdLabel">0.75</strong></label>
+            <input id="publicThresholdRange" type="range" min="0.50" max="0.95" step="0.05" value="0.75" class="range-input" />
+          </div>
+          <div class="form-group checkbox-group">
+            <label class="checkbox-label">
+              <input id="publicAdvPrepCheck" type="checkbox" checked />
+              <span>OpenCV Deskew &amp; CLAHE</span>
+            </label>
+            <button type="button" id="runPublicDemoBtn" class="btn btn-primary btn-block">Run Live Pipeline</button>
+          </div>
+        </div>
+
+        <div id="publicDemoLoading" class="loading-box hidden">
+          <div class="spinner"></div>
+          <span>Running OpenCV preprocessing, Tesseract OCR, field extraction &amp; validation...</span>
+        </div>
+
+        <div id="publicDemoError" class="alert alert-error hidden"></div>
+
+        <div id="publicDemoResults" class="hidden">
+          <div id="publicStatusBanner" class="result-banner"></div>
+          <div class="metrics-strip" id="publicMetricsStrip"></div>
+          <div id="publicFallbackBanner" class="alert alert-warning hidden"></div>
+
+          <div class="split-workspace">
+            <div class="preview-pane">
+              <div class="pane-title-row">
+                <h4>Annotated Document Preview</h4>
+                <span class="muted small">Click a field row to highlight its region</span>
+              </div>
+              <div class="canvas-wrap">
+                <canvas id="publicBboxCanvas" class="bbox-canvas"></canvas>
+              </div>
+              <div class="legend-row">
+                <span><i class="dot dot-green"></i> Valid</span>
+                <span><i class="dot dot-amber"></i> Flagged / Review</span>
+                <span><i class="dot dot-navy"></i> Active Selection</span>
+              </div>
+            </div>
+
+            <div class="fields-pane">
+              <div class="pane-title-row">
+                <h4>Structured Extraction (Masked)</h4>
+                <button type="button" id="togglePublicJsonBtn" class="btn btn-ghost btn-xs">View JSON</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table" id="publicFieldsTable">
+                  <thead>
+                    <tr>
+                      <th>Field</th>
+                      <th>Value (Masked)</th>
+                      <th>OCR Conf.</th>
+                      <th>Validation</th>
+                      <th>BBox</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+              <div id="publicReasonsBox" class="reasons-box"></div>
+              <pre id="publicRawJson" class="json-pre hidden"></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Benchmark Transparency Card -->
+      <div class="card section-gap">
+        <div class="card-header-row">
+          <div>
+            <h2>Benchmark Evaluation &amp; Dataset Transparency</h2>
+            <p class="muted" id="benchReportSubtitle">Loading reproducible benchmark report...</p>
+          </div>
+          <span class="status-pill pill-outline">Synthetic vs External Separated</span>
+        </div>
+        <div id="benchDetailsContainer" class="bench-grid"></div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- PORTAL 2: CUSTOMER / USER PORTAL                          -->
+    <!-- ========================================================= -->
+    <section id="portal-customer" class="portal-section hidden">
+      <!-- Unauthenticated Customer Auth View -->
+      <div id="customerAuthView" class="auth-wrapper">
+        <div class="auth-card">
+          <div class="eyebrow">Customer Portal</div>
+          <h2>Sign In to Submit &amp; Track KYC Documents</h2>
+          <p class="muted">
+            Your documents are isolated server-side to your account only. Raw ID numbers are masked before storage.
+            Customer registration never grants reviewer or administrator access.
+          </p>
+
+          <div class="auth-tabs">
+            <button type="button" class="auth-tab active" data-auth-mode="login">Customer Sign In</button>
+            <button type="button" class="auth-tab" data-auth-mode="register">Register Customer Account</button>
+          </div>
+
+          <form id="customerLoginForm" class="auth-form">
+            <div class="form-group">
+              <label for="custLoginUser">Username</label>
+              <input id="custLoginUser" type="text" class="input" autocomplete="username" placeholder="e.g., customer_demo" required />
+            </div>
+            <div class="form-group">
+              <label for="custLoginPass">Password</label>
+              <input id="custLoginPass" type="password" class="input" autocomplete="current-password" placeholder="Enter password" required />
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">Sign In to Customer Portal</button>
+          </form>
+
+          <form id="customerRegisterForm" class="auth-form hidden">
+            <div class="form-group">
+              <label for="custRegUser">Choose Username</label>
+              <input id="custRegUser" type="text" class="input" pattern="[A-Za-z0-9_.-]+" minlength="3" maxlength="40" placeholder="e.g., demo_user_01" required />
+            </div>
+            <div class="form-group">
+              <label for="custRegName">Display Name (Fictional)</label>
+              <input id="custRegName" type="text" class="input" maxlength="80" placeholder="e.g., Aarav Demo" />
+            </div>
+            <div class="form-group">
+              <label for="custRegPass">Password (min 8 chars)</label>
+              <input id="custRegPass" type="password" class="input" minlength="8" maxlength="128" autocomplete="new-password" required />
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">Create Customer Account</button>
+          </form>
+
+          <div id="customerAuthError" class="alert alert-error hidden"></div>
+        </div>
+      </div>
+
+      <!-- Authenticated Customer Workspace -->
+      <div id="customerAppView" class="hidden">
+        <div class="portal-header-bar">
+          <div>
+            <h2>Customer Document Workspace</h2>
+            <p class="muted">Server-isolated submissions &amp; real-time verification status for <strong id="custProfileName"></strong></p>
+          </div>
+          <div class="header-actions">
+            <span class="status-pill pill-info" id="custProfileRole">Role: customer</span>
+            <button type="button" id="custRefreshBtn" class="btn btn-outline btn-sm">Refresh History</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid-4 section-gap" id="custKpiGrid"></div>
+
+        <div class="card section-gap">
+          <div class="card-header-row">
+            <div>
+              <h3>Submit Synthetic / Authorized Document</h3>
+              <p class="muted">Accepted formats: JPG, JPEG, PNG, PDF (including multi-page PDFs up to 5 MB).</p>
+            </div>
+          </div>
+
+          <form id="customerUploadForm">
+            <label for="custFileInput" class="dropzone" id="custDropzone">
+              <input id="custFileInput" type="file" accept=".jpg,.jpeg,.png,.pdf" class="file-input-hidden" />
+              <div class="dropzone-icon">&#8679;</div>
+              <strong id="custFileLabel">Drag &amp; drop a document here, or click to browse</strong>
+              <span class="muted small">Do not upload real government IDs or confidential customer PII.</span>
+            </label>
+
+            <div class="demo-controls-grid section-gap-sm">
+              <div class="form-group">
+                <label for="custLangSelect">OCR Language</label>
+                <select id="custLangSelect" class="input">
+                  <option value="eng">English (eng)</option>
+                  <option value="eng+tel">English + Telugu (eng+tel)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="custThresholdRange">Confidence Threshold: <strong id="custThresholdLabel">0.75</strong></label>
+                <input id="custThresholdRange" type="range" min="0.50" max="0.95" step="0.05" value="0.75" class="range-input" />
+              </div>
+              <div class="form-group checkbox-group">
+                <label class="checkbox-label">
+                  <input id="custAdvPrepCheck" type="checkbox" checked />
+                  <span>OpenCV Deskew &amp; Contrast</span>
+                </label>
+              </div>
+              <div class="form-group checkbox-group">
+                <button type="submit" id="custSubmitBtn" class="btn btn-primary btn-block">Upload &amp; Process</button>
+              </div>
+            </div>
+          </form>
+
+          <div id="custProgressWrap" class="progress-wrap hidden">
+            <div class="progress-track"><div id="custProgressBar" class="progress-fill"></div></div>
+            <span id="custProgressText" class="small muted">Uploading document...</span>
+          </div>
+          <div id="custUploadError" class="alert alert-error hidden"></div>
+
+          <div id="custUploadResult" class="hidden section-gap-sm">
+            <div id="custStatusBanner" class="result-banner"></div>
+            <div id="custFallbackBanner" class="alert alert-warning hidden"></div>
+            <div class="split-workspace">
+              <div class="preview-pane">
+                <h4>Submitted Document Preview &amp; OCR Regions</h4>
+                <div class="canvas-wrap">
+                  <canvas id="custBboxCanvas" class="bbox-canvas"></canvas>
+                </div>
+                <p id="custPreviewNote" class="small muted hidden"></p>
+              </div>
+              <div class="fields-pane">
+                <h4>Extracted Fields &amp; Validation (Masked)</h4>
+                <div class="table-wrap">
+                  <table class="data-table" id="custFieldsTable">
+                    <thead>
+                      <tr>
+                        <th>Field</th>
+                        <th>Value (Masked)</th>
+                        <th>OCR Conf.</th>
+                        <th>Validation</th>
+                        <th>Review</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+                <div id="custReasonsBox" class="reasons-box"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card section-gap">
+          <div class="card-header-row">
+            <div>
+              <h3>My Submission History</h3>
+              <p class="muted">Strictly scoped to your account on the server. Click any document to inspect details.</p>
+            </div>
+          </div>
+          <div id="custHistoryEmpty" class="empty-state hidden">
+            No documents submitted under your account yet. Upload a synthetic sample above to begin.
+          </div>
+          <div class="table-wrap" id="custHistoryTableWrap">
+            <table class="data-table" id="custHistoryTable">
+              <thead>
+                <tr>
+                  <th>Ref ID</th>
+                  <th>Filename</th>
+                  <th>Category</th>
+                  <th>Processing Status</th>
+                  <th>Review Status</th>
+                  <th>Avg OCR Conf.</th>
+                  <th>CPU Time</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div id="custDetailPanel" class="detail-drawer hidden"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- PORTAL 3: PRIVATE ADMIN / REVIEWER PORTAL                 -->
+    <!-- ========================================================= -->
+    <section id="portal-reviewer" class="portal-section hidden">
+      <div id="reviewerAuthView" class="auth-wrapper">
+        <div class="auth-card">
+          <div class="eyebrow">Private Operations Portal</div>
+          <h2>Reviewer &amp; Administrator Sign In</h2>
+          <p class="muted">
+            Protected human-in-the-loop review queue, operational analytics, and immutable audit history.
+            Unauthorized visitors and customer accounts cannot access reviewer endpoints.
+          </p>
+
+          <form id="reviewerLoginForm" class="auth-form">
+            <div class="form-group">
+              <label for="revLoginUser">Reviewer / Admin Username</label>
+              <input id="revLoginUser" type="text" class="input" autocomplete="username" placeholder="Enter username" required />
+            </div>
+            <div class="form-group">
+              <label for="revLoginPass">Password</label>
+              <input id="revLoginPass" type="password" class="input" autocomplete="current-password" placeholder="Enter password" required />
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">Sign In to Operations Portal</button>
+          </form>
+          <div id="reviewerAuthError" class="alert alert-error hidden"></div>
+        </div>
+      </div>
+
+      <div id="reviewerForbiddenView" class="card hidden">
+        <div class="alert alert-error">
+          <strong>403 Access Restricted:</strong> You are currently signed in as a <code>customer</code> account.
+          Human review queues, analytics, and audit logs require a <code>reviewer</code> or <code>admin</code> account.
+        </div>
+        <button type="button" class="btn btn-secondary" data-goto="customer">Return to Customer Portal</button>
+      </div>
+
+      <div id="reviewerAppView" class="hidden">
+        <div class="portal-header-bar">
+          <div>
+            <h2>BFSI Operations &amp; Human Review Console</h2>
+            <p class="muted">Signed in as <strong id="revActorLabel"></strong></p>
+          </div>
+          <div class="subnav-tabs" id="reviewerSubNav">
+            <button type="button" class="subnav-btn active" data-rev-tab="overview">Overview &amp; Analytics</button>
+            <button type="button" class="subnav-btn" data-rev-tab="queue">Review Queue <span id="queueCountPill" class="count-pill">0</span></button>
+            <button type="button" class="subnav-btn" data-rev-tab="registry">All Documents</button>
+            <button type="button" class="subnav-btn" data-rev-tab="audit">Audit History</button>
+            <button type="button" class="subnav-btn hidden" id="adminUsersTabBtn" data-rev-tab="users">User Management</button>
+          </div>
+        </div>
+
+        <!-- Tab: Overview & Analytics -->
+        <div id="rev-tab-overview" class="rev-tab-panel">
+          <div class="kpi-grid-6 section-gap" id="revKpiGrid"></div>
+          <div class="grid-2 section-gap">
+            <div class="card">
+              <h3>Processing Status Distribution</h3>
+              <div id="revStatusChart" class="chart-box"></div>
+            </div>
+            <div class="card">
+              <h3>Document Classification Breakdown</h3>
+              <div id="revClassChart" class="chart-box"></div>
+            </div>
+          </div>
+          <div class="card section-gap">
+            <div class="card-header-row">
+              <h3>Reviewer Upload &amp; Process (Internal Test)</h3>
+              <span class="muted small">Processed records are masked &amp; audited immediately</span>
+            </div>
+            <form id="revUploadForm" class="inline-upload-row">
+              <input id="revFileInput" type="file" accept=".jpg,.jpeg,.png,.pdf" class="input" required />
+              <select id="revLangSelect" class="input">
+                <option value="eng">English (eng)</option>
+                <option value="eng+tel">English + Telugu (eng+tel)</option>
+              </select>
+              <button type="submit" class="btn btn-primary">Process Document</button>
+            </form>
+            <div id="revUploadStatus" class="section-gap-sm"></div>
+          </div>
+        </div>
+
+        <!-- Tab: Review Queue -->
+        <div id="rev-tab-queue" class="rev-tab-panel hidden">
+          <div id="revQueueEmpty" class="card empty-state hidden">
+            <strong>Queue Clear:</strong> No documents are currently awaiting manual review.
+          </div>
+          <div id="revQueueContent" class="card hidden">
+            <div class="queue-selector-row">
+              <div class="form-group flex-1">
+                <label for="revQueueSelect">Document Awaiting Review</label>
+                <select id="revQueueSelect" class="input"></select>
+              </div>
+              <button type="button" id="revRefreshQueueBtn" class="btn btn-outline btn-sm">Refresh Queue</button>
+            </div>
+
+            <div id="revQueueMeta" class="metrics-strip section-gap-sm"></div>
+            <div id="revQueueReasons" class="alert alert-warning hidden"></div>
+
+            <div class="split-workspace">
+              <div class="preview-pane">
+                <h4>Highlighted OCR Regions &amp; Coordinates</h4>
+                <div class="canvas-wrap" id="revCanvasWrap">
+                  <canvas id="revBboxCanvas" class="bbox-canvas"></canvas>
+                </div>
+                <p id="revPreviewPrivacyNote" class="small muted">
+                  Document images remain in session memory only and are never persisted in SQLite. Bounding box coordinates remain available below.
+                </p>
+                <div class="table-wrap section-gap-sm">
+                  <table class="data-table" id="revFieldsTable">
+                    <thead>
+                      <tr>
+                        <th>Field</th>
+                        <th>Value (Masked)</th>
+                        <th>Conf.</th>
+                        <th>Status</th>
+                        <th>BBox</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="fields-pane">
+                <h4>Submit Reviewer Decision</h4>
+                <form id="revDecisionForm" class="review-form-box">
+                  <div class="form-group">
+                    <label for="revFieldSelect">Field to Review</label>
+                    <select id="revFieldSelect" class="input"></select>
+                  </div>
+                  <div class="current-field-box" id="revCurrentFieldInfo"></div>
+                  <div class="form-group">
+                    <label>Decision Action</label>
+                    <div class="radio-row">
+                      <label class="radio-pill"><input type="radio" name="revAction" value="approved" checked /> Approve</label>
+                      <label class="radio-pill"><input type="radio" name="revAction" value="corrected" /> Correct Value</label>
+                      <label class="radio-pill"><input type="radio" name="revAction" value="rejected" /> Reject</label>
+                    </div>
+                  </div>
+                  <div class="form-group" id="revCorrectionGroup">
+                    <label for="revCorrectedValue">Corrected Value (required for Correct Value)</label>
+                    <input id="revCorrectedValue" type="text" class="input" placeholder="Enter verified synthetic value (e.g. DEMO-998877)" />
+                  </div>
+                  <div class="form-group">
+                    <label for="revComment">Reviewer Note</label>
+                    <textarea id="revComment" class="input" rows="3" placeholder="Audit justification or observation"></textarea>
+                  </div>
+                  <p class="small muted">Audit Actor (from verified token): <code id="revAuditActorToken"></code></p>
+                  <button type="submit" class="btn btn-primary btn-block">Submit Decision &amp; Record Audit</button>
+                </form>
+                <div id="revDecisionFeedback" class="section-gap-sm"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab: Document Registry -->
+        <div id="rev-tab-registry" class="rev-tab-panel hidden">
+          <div class="card">
+            <div class="card-header-row">
+              <h3>Processed Document Registry</h3>
+              <div class="filter-row">
+                <select id="revFilterProcStatus" class="input input-sm">
+                  <option value="">All Processing Statuses</option>
+                  <option value="auto_approved">auto_approved</option>
+                  <option value="manual_review">manual_review</option>
+                  <option value="reviewed_approved">reviewed_approved</option>
+                  <option value="rejected">rejected</option>
+                </select>
+                <button type="button" id="revRefreshRegistryBtn" class="btn btn-outline btn-sm">Apply Filter</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="revRegistryTable">
+                <thead>
+                  <tr>
+                    <th>Ref ID</th>
+                    <th>Owner</th>
+                    <th>Filename</th>
+                    <th>Type</th>
+                    <th>Status</th>
+                    <th>Review</th>
+                    <th>OCR Conf.</th>
+                    <th>Time</th>
+                    <th>Details</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div id="revRegistryDetail" class="detail-drawer hidden"></div>
+          </div>
+        </div>
+
+        <!-- Tab: Audit History -->
+        <div id="rev-tab-audit" class="rev-tab-panel hidden">
+          <div class="card">
+            <div class="card-header-row">
+              <div>
+                <h3>Immutable Audit Trail (Masked)</h3>
+                <p class="muted">Append-only SQLite audit log protected by database UPDATE/DELETE abort triggers.</p>
+              </div>
+              <div class="filter-row">
+                <input id="revAuditFilterDoc" type="text" class="input input-sm" placeholder="Filter by doc_ref_id..." />
+                <button type="button" id="revRefreshAuditBtn" class="btn btn-outline btn-sm">Filter</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="revAuditTable">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Timestamp (UTC)</th>
+                    <th>Doc Ref</th>
+                    <th>Action</th>
+                    <th>Actor</th>
+                    <th>Field</th>
+                    <th>Before (Masked)</th>
+                    <th>After (Masked)</th>
+                    <th>Details</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab: Admin User Management -->
+        <div id="rev-tab-users" class="rev-tab-panel hidden">
+          <div class="grid-2">
+            <div class="card">
+              <h3>Create Reviewer or Customer Account</h3>
+              <p class="muted">Administrator-only endpoint. Password hashes are stored with PBKDF2-HMAC-SHA256.</p>
+              <form id="adminCreateUserForm" class="auth-form">
+                <div class="form-group">
+                  <label for="admNewUser">Username</label>
+                  <input id="admNewUser" type="text" class="input" minlength="3" maxlength="40" pattern="[A-Za-z0-9_.-]+" required />
+                </div>
+                <div class="form-group">
+                  <label for="admNewRole">Role</label>
+                  <select id="admNewRole" class="input">
+                    <option value="reviewer">reviewer</option>
+                    <option value="customer">customer</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="admNewDisplay">Display Name</label>
+                  <input id="admNewDisplay" type="text" class="input" maxlength="80" />
+                </div>
+                <div class="form-group">
+                  <label for="admNewPass">Initial Password (min 10 chars)</label>
+                  <input id="admNewPass" type="password" class="input" minlength="10" maxlength="128" required />
+                </div>
+                <button type="submit" class="btn btn-primary btn-block">Create Account</button>
+              </form>
+              <div id="adminCreateUserMsg" class="section-gap-sm"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header-row">
+                <h3>Configured &amp; Managed Accounts</h3>
+                <button type="button" id="admRefreshUsersBtn" class="btn btn-outline btn-sm">Refresh</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table" id="admUsersTable">
+                  <thead>
+                    <tr>
+                      <th>Username</th>
+                      <th>Role</th>
+                      <th>Source</th>
+                      <th>Docs</th>
+                      <th>Status</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>VeriFlow KYC · PS-03 Intelligent Document Processing (Hackathon Demo)</span>
+      <span>Public Demo Isolated · Customer Records Scoped · Admin Endpoints Protected</span>
+    </div>
+  </footer>
+
+  <script src="/web-assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+{
+  "telugu_bilingual_form.png": {
+    "document_type": "form",
+    "expected_status": "auto_approved",
+    "quality_tag": "telugu_bilingual_form",
+    "page_count": 1,
+    "fields": {
+      "name": "రవి కుమార్",
+      "date": "2026-12-08",
+      "id_number": "KYC-509123",
+      "address": "12 బంజారా హిల్స్, హైదరాబాద్ 500034"
+    }
+  },
+  "telugu_id_card.png": {
+    "document_type": "id_card",
+    "expected_status": "auto_approved",
+    "quality_tag": "telugu_id_card",
+    "page_count": 1,
+    "fields": {
+      "name": "లక్ష్మీ నారాయణ",
+      "date": "15/06/1994",
+      "id_number": "DEMO-784512",
+      "address": "44 ఎంజీ రోడ్, విజయవాడ 520001"
+    }
+  }
+}

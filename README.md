@@ -33,15 +33,17 @@ intelligent-kyc-processing/
 │   ├── validation/            # Validation rules & confidence logic
 │   ├── security/              # ID masking & audit logging
 │   └── database/              # SQLite models & database helpers
-├── app/                       # FastAPI backend & Streamlit dashboard
+├── app/                       # FastAPI backend, unified Fintech Web UI (`app/web/`), & optional Streamlit UI
 ├── datasets/
-│   ├── sample/                # Synthetic demo KYC documents
+│   ├── sample/                # 16 core fictional synthetic KYC documents + ground_truth.json
+│   ├── extended/              # Separate Telugu/bilingual synthetic evaluation samples
 │   ├── dataset_info.md        # Dataset sources & licences (FUNSD, SROIE, synthetic)
+│   ├── benchmark.py           # Reproducible CPU + F1 + STP benchmark runner
 │   └── generate_synthetic_data.py
 ├── notebooks/                 # Exploratory experiments
 ├── models/                    # Saved lightweight model artifacts (if used)
-├── tests/                     # Automated unit & integration tests
-└── docs/                      # Architecture diagram, slides, and test report
+├── tests/                     # 79 automated unit, integration, RBAC, isolation, & E2E tests
+└── docs/                      # Architecture diagram, Postman collection, benchmark JSON/MD, & slides
 ```
 
 ---
@@ -341,10 +343,15 @@ pytest -v
 
 ---
 
-## Phase 10A / 10A.1: Hardened Public Demo & Protected Reviewer Access
+## Phase 10A / 10B: Three-Portal Fintech Web App, RBAC, Telugu OCR & Deployment
 
-- **Public Visitor Mode (`GET /public/samples`, `POST /public/process-sample`):** Public visitors run the live OCR, classification, extraction, and validation pipeline on **pre-generated fictional sample documents only**, seeing masked IDs (`******4829`) without touching or polluting the reviewer SQLite database.
-- **Private Reviewer / Admin Mode (`POST /auth/login`, `POST /process`, `/review-queue`, `/documents`, `/documents/{id}/review`, `/metrics`, `/audit-logs`):** Protected server-side with `PBKDF2-HMAC-SHA256` password verification, signed expiring Bearer tokens (`401`/`403`), logout revocation, security headers (`no-store`, `nosniff`, `DENY`), disabled `/docs` in production, bounded upload reads (`413`), sliding-window rate limiting (`429`), and explicit `CORS_ALLOWED_ORIGINS`.
-- **Deployment Files:** [Dockerfile](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/Dockerfile), [render.yaml](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/render.yaml), [.streamlit/config.toml](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/.streamlit/config.toml), and [.streamlit/secrets.toml.example](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/.streamlit/secrets.toml.example).
-- **Local Reviewer Login Testing:** Generate a hash interactively (hidden prompt, no CLI password args) with `python -m src.security.auth` and set `REVIEWER_USERNAME`, `REVIEWER_PASSWORD_HASH`, and `SESSION_SECRET_KEY` in `.env` (never commit `.env`).
+- **Unified Fintech Web Platform (`app/web/` served by FastAPI):**
+  - **Public Demo / Visitor Portal (`/` and `/demo`):** Product overview, 4-stage pipeline walkthrough, live benchmark summary, interactive synthetic-sample selector (`GET /public/samples`, `GET /public/samples/{name}/preview`, `POST /public/process-sample`), HTML5 Canvas bounding-box overlay, and masked outputs — strictly isolated from persisted user/reviewer SQLite tables.
+  - **Customer / User Portal (`/customer`):** Dedicated customer login & self-registration (`POST /auth/register`, strictly hardcoded to `role="customer"`, rejecting privilege escalation), document upload & progress bar (`POST /process`), server-enforced owner isolation (`GET /documents`, `GET /documents/{id}`, `GET /customer/metrics` return `403` on cross-customer access), extracted field preview, and personal submission history.
+  - **Private Admin / Reviewer Portal (`/reviewer`, `/admin`):** Protected operations dashboard (`GET /admin/analytics`), human-in-the-loop review queue (`GET /review-queue`, `POST /documents/{id}/review` with `approved`/`corrected`/`rejected`), immutable audit history (`GET /audit-logs`), and admin-only user/reviewer management (`GET/POST/PATCH /admin/users`).
+- **Telugu (`tel`) OCR & Safe Fallback:** `Dockerfile` installs both `tesseract-ocr-eng` and `tesseract-ocr-tel`; `classifier.py`, `field_extractor.py`, and `rules.py` support Telugu labels and Unicode script. When `tel` is unavailable in an environment, `resolve_ocr_languages_with_status()` falls back safely to `eng`, sets `language_fallback_used=True`, and routes to `manual_review`.
+- **Postman Collection & Environment:** Importable [docs/postman_collection.json](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/docs/postman_collection.json) and [docs/postman_environment.json](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/docs/postman_environment.json) covering all public, customer, reviewer, admin, and negative security checks.
+- **Reproducible Benchmarks:** JSON report at [docs/benchmark_report.json](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/docs/benchmark_report.json) and Markdown report at [docs/test_report.md](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/docs/test_report.md) (`100%` classification accuracy, `0.9725` Field F1, `91.67%` STP on valid complete docs, `37.50%` human review rate overall, `0.1665 s/page` avg CPU, `304+ pages/min`; FUNSD/SROIE external datasets remain **Pending**).
+- **Deployment Files:** [Dockerfile](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/Dockerfile), [render.yaml](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/render.yaml) (`plan: free`), [.streamlit/config.toml](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/.streamlit/config.toml), and [.streamlit/secrets.toml.example](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/.streamlit/secrets.toml.example).
+- **Local Demo Account Setup:** Generate password hashes interactively (never commit plaintext secrets) with `python -m src.security.auth` and set `CUSTOMER_USERNAME`/`CUSTOMER_PASSWORD_HASH`, `REVIEWER_USERNAME`/`REVIEWER_PASSWORD_HASH`, `ADMIN_USERNAME`/`ADMIN_PASSWORD_HASH`, and `SESSION_SECRET_KEY` in `.env` or deployment environment variables.
 - **Full Security & Deployment Guide:** [docs/deployment_and_security.md](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/docs/deployment_and_security.md).

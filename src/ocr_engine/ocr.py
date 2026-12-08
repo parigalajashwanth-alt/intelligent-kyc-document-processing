@@ -135,6 +135,9 @@ class DocumentOCRResult:
     total_processing_time_sec: float
     pages_per_minute: float
     languages_used: str
+    requested_languages: str = "eng"
+    language_fallback_used: bool = False
+    fallback_notice: Optional[str] = None
 
     def to_dict(self) -> dict:
         return {
@@ -147,6 +150,9 @@ class DocumentOCRResult:
             "total_processing_time_sec": self.total_processing_time_sec,
             "pages_per_minute": self.pages_per_minute,
             "languages_used": self.languages_used,
+            "requested_languages": self.requested_languages,
+            "language_fallback_used": self.language_fallback_used,
+            "fallback_notice": self.fallback_notice,
         }
 
 
@@ -176,10 +182,19 @@ def get_available_ocr_languages() -> list[str]:
         raise OCREngineError(f"Failed to query Tesseract languages: {exc}") from exc
 
 
-def resolve_ocr_languages(requested_languages: str = "eng") -> str:
-    """Validate requested Tesseract languages and fall back safely if needed."""
+def resolve_ocr_languages_with_status(
+    requested_languages: str = "eng",
+) -> tuple[str, bool, list[str], Optional[str]]:
+    """Resolve requested Tesseract languages and report whether fallback occurred."""
     available = set(get_available_ocr_languages())
-    parts = [part.strip() for part in requested_languages.split("+") if part.strip()]
+    raw_req = (requested_languages or "eng").strip()
+    if raw_req.lower() == "auto":
+        resolved = "eng+tel" if ("eng" in available and "tel" in available) else "eng"
+        if resolved not in available and "eng" not in available:
+            raise OCREngineError("No usable Tesseract language packs (such as 'eng') found.")
+        return resolved, False, [], None
+
+    parts = [part.strip() for part in raw_req.split("+") if part.strip()]
     valid_parts = [part for part in parts if part in available]
     missing_parts = [part for part in parts if part not in available]
 
@@ -191,10 +206,28 @@ def resolve_ocr_languages(requested_languages: str = "eng") -> str:
         )
 
     if valid_parts:
-        return "+".join(valid_parts)
+        resolved = "+".join(valid_parts)
+        fallback_used = bool(missing_parts)
+        notice = (
+            f"Requested OCR language pack(s) {', '.join(missing_parts)} not installed; "
+            f"fell back to '{resolved}'. Non-English text may require human review."
+            if fallback_used
+            else None
+        )
+        return resolved, fallback_used, missing_parts, notice
     if "eng" in available:
-        return "eng"
+        notice = (
+            f"Requested OCR language pack(s) {', '.join(missing_parts or [raw_req])} not installed; "
+            "fell back to 'eng'. Non-English text requires human review."
+        )
+        return "eng", True, missing_parts or [raw_req], notice
     raise OCREngineError("No usable Tesseract language packs (such as 'eng') found.")
+
+
+def resolve_ocr_languages(requested_languages: str = "eng") -> str:
+    """Validate requested Tesseract languages and fall back safely if needed."""
+    resolved, _, _, _ = resolve_ocr_languages_with_status(requested_languages)
+    return resolved
 
 
 def validate_file_input(
@@ -419,7 +452,9 @@ def process_document_bytes(
         max_file_size_bytes=max_file_size_bytes,
         allowed_extensions=allowed_extensions,
     )
-    resolved_langs = resolve_ocr_languages(languages)
+    resolved_langs, fallback_used, _missing_langs, fallback_notice = (
+        resolve_ocr_languages_with_status(languages)
+    )
 
     doc_start = time.perf_counter()
     if ext == "pdf":
@@ -461,6 +496,9 @@ def process_document_bytes(
         total_processing_time_sec=total_time,
         pages_per_minute=pages_per_min,
         languages_used=resolved_langs,
+        requested_languages=languages,
+        language_fallback_used=fallback_used,
+        fallback_notice=fallback_notice,
     )
 
 

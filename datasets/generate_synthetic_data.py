@@ -468,6 +468,23 @@ SYNTHETIC_SAMPLES: list[SyntheticSampleSpec] = [
 ]
 
 
+def _load_body_font(size: int, prefer_telugu: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    """Load an appropriate font, supporting Telugu script when available on macOS/Linux."""
+    if prefer_telugu:
+        telugu_candidates = (
+            "/System/Library/Fonts/KohinoorTelugu.ttc",
+            "/System/Library/Fonts/Supplemental/Telugu Sangam MN.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansTelugu-Regular.ttf",
+        )
+        for font_path in telugu_candidates:
+            if Path(font_path).is_file():
+                try:
+                    return ImageFont.truetype(font_path, size=size)
+                except OSError:
+                    continue
+    return ImageFont.load_default(size=size)
+
+
 def render_document_image(
     title: str,
     lines: list[str],
@@ -476,6 +493,7 @@ def render_document_image(
     skew_deg: float = 0.0,
     blur_radius: float = 0.0,
     low_contrast: bool = False,
+    prefer_telugu_font: bool = False,
 ) -> Image.Image:
     """Render a synthetic document image with optional realistic scan distortions."""
     bg_color = (228, 230, 232) if low_contrast else (255, 255, 255)
@@ -483,8 +501,8 @@ def render_document_image(
 
     image = Image.new("RGB", size, color=bg_color)
     draw = ImageDraw.Draw(image)
-    header_font = ImageFont.load_default(size=30)
-    body_font = ImageFont.load_default(size=26)
+    header_font = _load_body_font(30, prefer_telugu=prefer_telugu_font)
+    body_font = _load_body_font(26, prefer_telugu=prefer_telugu_font)
 
     width, height = size
     draw.rectangle([(24, 24), (width - 24, height - 24)], outline=accent_color, width=3)
@@ -515,15 +533,68 @@ def render_document_image(
     return image
 
 
-def generate_all_samples(output_dir: Path | None = None) -> list[Path]:
-    """Generate all synthetic sample documents (PNG, JPEG, PDF) and ground_truth.json."""
-    target_dir = output_dir or (PROJECT_ROOT / "datasets" / "sample")
-    target_dir.mkdir(parents=True, exist_ok=True)
+EXTENDED_TELUGU_SAMPLES: list[SyntheticSampleSpec] = [
+    SyntheticSampleSpec(
+        filename="telugu_bilingual_form.png",
+        document_type="form",
+        title="HORIZON DEMO BANK - KYC దరఖాస్తు ఫారం",
+        pages_lines=[
+            [
+                "Application Number: APP-918201",
+                "పూర్తి పేరు: రవి కుమార్",
+                "తేదీ: 2026-12-08",
+                "గుర్తింపు సంఖ్య: KYC-509123",
+                "చిరునామా: 12 బంజారా హిల్స్, హైదరాబాద్ 500034",
+                "సంతకం: రవి కుమార్",
+            ]
+        ],
+        size=(1120, 740),
+        expected_fields={
+            "name": "రవి కుమార్",
+            "date": "2026-12-08",
+            "id_number": "KYC-509123",
+            "address": "12 బంజారా హిల్స్, హైదరాబాద్ 500034",
+        },
+        expected_status="auto_approved",
+        accent_color=(20, 52, 102),
+        quality_tag="telugu_bilingual_form",
+    ),
+    SyntheticSampleSpec(
+        filename="telugu_id_card.png",
+        document_type="id_card",
+        title="FICTIONAL DEMO గుర్తింపు కార్డు",
+        pages_lines=[
+            [
+                "డెమో ఐడి: DEMO-784512",
+                "పేరు: లక్ష్మీ నారాయణ",
+                "పుట్టిన తేదీ: 15/06/1994",
+                "చిరునామా: 44 ఎంజీ రోడ్, విజయవాడ 520001",
+            ]
+        ],
+        size=(1060, 580),
+        expected_fields={
+            "name": "లక్ష్మీ నారాయణ",
+            "date": "15/06/1994",
+            "id_number": "DEMO-784512",
+            "address": "44 ఎంజీ రోడ్, విజయవాడ 520001",
+        },
+        expected_status="auto_approved",
+        accent_color=(15, 45, 90),
+        quality_tag="telugu_id_card",
+    ),
+]
 
+
+def _write_sample_suite(
+    specs: list[SyntheticSampleSpec],
+    target_dir: Path,
+    prefer_telugu_font: bool = False,
+) -> list[Path]:
+    target_dir.mkdir(parents=True, exist_ok=True)
     created_paths: list[Path] = []
     ground_truth: dict[str, dict] = {}
 
-    for spec in SYNTHETIC_SAMPLES:
+    for spec in specs:
         rendered_pages = [
             render_document_image(
                 title=spec.title if idx == 0 else f"{spec.title} (CONT.)",
@@ -533,6 +604,7 @@ def generate_all_samples(output_dir: Path | None = None) -> list[Path]:
                 skew_deg=spec.skew_deg,
                 blur_radius=spec.blur_radius,
                 low_contrast=spec.low_contrast,
+                prefer_telugu_font=prefer_telugu_font,
             )
             for idx, page_lines in enumerate(spec.pages_lines)
         ]
@@ -561,12 +633,24 @@ def generate_all_samples(output_dir: Path | None = None) -> list[Path]:
         }
 
     gt_path = target_dir / "ground_truth.json"
-    gt_path.write_text(json.dumps(ground_truth, indent=2), encoding="utf-8")
+    gt_path.write_text(json.dumps(ground_truth, indent=2, ensure_ascii=False), encoding="utf-8")
     created_paths.append(gt_path)
     return created_paths
 
 
+def generate_all_samples(output_dir: Path | None = None) -> list[Path]:
+    """Generate all 16 core synthetic sample documents (PNG, JPEG, PDF) and ground_truth.json."""
+    target_dir = output_dir or (PROJECT_ROOT / "datasets" / "sample")
+    return _write_sample_suite(SYNTHETIC_SAMPLES, target_dir, prefer_telugu_font=False)
+
+
+def generate_extended_telugu_samples(output_dir: Path | None = None) -> list[Path]:
+    """Generate separate fictional Telugu/bilingual synthetic samples in datasets/extended/."""
+    target_dir = output_dir or (PROJECT_ROOT / "datasets" / "extended")
+    return _write_sample_suite(EXTENDED_TELUGU_SAMPLES, target_dir, prefer_telugu_font=True)
+
+
 if __name__ == "__main__":
-    paths = generate_all_samples()
+    paths = generate_all_samples() + generate_extended_telugu_samples()
     for p in paths:
         print(f"Generated: {p}")

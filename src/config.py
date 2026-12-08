@@ -73,6 +73,10 @@ class Settings:
     reviewer_password_hash: str
     admin_username: str
     admin_password_hash: str
+    customer_username: str = ""
+    customer_password_hash: str = ""
+    customer2_username: str = ""
+    customer2_password_hash: str = ""
 
     @property
     def max_file_size_bytes(self) -> int:
@@ -82,6 +86,10 @@ class Settings:
     def get_configured_users(self) -> dict[str, tuple[str, str]]:
         """Return {username: (role, pbkdf2_hash)} from environment variables."""
         users: dict[str, tuple[str, str]] = {}
+        if self.customer_username and self.customer_password_hash:
+            users[self.customer_username] = ("customer", self.customer_password_hash)
+        if self.customer2_username and self.customer2_password_hash:
+            users[self.customer2_username] = ("customer", self.customer2_password_hash)
         if self.reviewer_username and self.reviewer_password_hash:
             users[self.reviewer_username] = ("reviewer", self.reviewer_password_hash)
         if self.admin_username and self.admin_password_hash:
@@ -161,4 +169,8 @@ def get_settings() -> Settings:
         reviewer_password_hash=os.getenv("REVIEWER_PASSWORD_HASH", "").strip(),
         admin_username=os.getenv("ADMIN_USERNAME", "").strip(),
         admin_password_hash=os.getenv("ADMIN_PASSWORD_HASH", "").strip(),
+        customer_username=os.getenv("CUSTOMER_USERNAME", "").strip(),
+        customer_password_hash=os.getenv("CUSTOMER_PASSWORD_HASH", "").strip(),
+        customer2_username=os.getenv("CUSTOMER2_USERNAME", "").strip(),
+        customer2_password_hash=os.getenv("CUSTOMER2_PASSWORD_HASH", "").strip(),
     )

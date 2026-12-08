@@ -165,11 +165,22 @@ def evaluate_confidence_and_routing(
         )
     reasons.extend(cross_field_errors)
 
+    lang_fallback = bool(extraction_result.get("language_fallback_used", False))
+    fallback_notice = extraction_result.get("fallback_notice")
+    if lang_fallback:
+        reasons.append(
+            str(
+                fallback_notice
+                or "Requested OCR language pack unavailable; fell back to English OCR — human review required."
+            )
+        )
+
     needs_review = bool(
         fields_requiring_review
         or cross_field_errors
         or document_type == "unknown"
         or cls_ambiguous
+        or lang_fallback
     )
 
     document_status = "manual_review" if needs_review else "auto_approved"
@@ -189,6 +200,7 @@ def evaluate_confidence_and_routing(
         "invalid_fields": invalid_fields,
         "cross_field_errors": cross_field_errors,
         "reasons": reasons,
+        "language_fallback_used": lang_fallback,
         "demo_disclaimer": DEMO_DISCLAIMER,
     }
 

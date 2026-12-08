@@ -6,9 +6,21 @@ from typing import Any, Optional
 SCHEMA_SQL = """
 PRAGMA foreign_keys = ON;
 
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,
+    role TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    display_name TEXT NOT NULL DEFAULT '',
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS documents (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     document_ref_id TEXT NOT NULL UNIQUE,
+    owner_username TEXT NOT NULL DEFAULT 'system',
+    owner_role TEXT NOT NULL DEFAULT 'reviewer',
     filename TEXT NOT NULL,
     file_type TEXT NOT NULL,
     mime_type TEXT NOT NULL,
@@ -149,10 +161,14 @@ class DocumentRecord:
     created_at: str
     updated_at: str
     fields: dict[str, StoredFieldRecord]
+    owner_username: str = "system"
+    owner_role: str = "reviewer"
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "document_ref_id": self.document_ref_id,
+            "owner_username": self.owner_username,
+            "owner_role": self.owner_role,
             "filename": self.filename,
             "file_type": self.file_type,
             "mime_type": self.mime_type,

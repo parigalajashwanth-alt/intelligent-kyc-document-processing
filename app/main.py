@@ -1,6 +1,7 @@
 """FastAPI backend with isolated public sample demo & protected reviewer endpoints."""
 
 from contextlib import asynccontextmanager
+import io
 import ipaddress
 import json
 import logging
@@ -20,10 +21,16 @@ from fastapi import (
     status,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
+from PIL import Image
+import pypdfium2 as pdfium
 
 from app.schemas import (
+    AdminAnalyticsResponse,
+    AdminCreateUserRequest,
+    AdminToggleUserRequest,
     AuditHistoryResponse,
     DocumentListResponse,
     DocumentRecordSchema,
@@ -38,21 +45,29 @@ from app.schemas import (
     PublicSampleItemSchema,
     PublicSampleListResponse,
     PublicSampleProcessRequest,
+    RegisterRequest,
     ReviewActionRequest,
     ReviewActionResponse,
     ReviewQueueResponse,
     UserInfoSchema,
+    UserListItemSchema,
+    UserListResponse,
 )
 from src.config import PROJECT_ROOT, Settings, get_settings
 from src.database import (
     apply_reviewer_action,
+    create_user_record,
+    get_admin_analytics,
     get_connection,
+    get_db_user_auth_entry,
     get_document_record,
     get_review_queue,
     get_summary_metrics,
     init_db,
     list_documents,
+    list_user_records,
     save_processing_result,
+    set_user_active_status,
 )
 from src.extraction import extract_document_info
 from src.ocr_engine import (
@@ -71,18 +86,21 @@ from src.security import (
     authenticate_user,
     create_access_token,
     get_audit_history,
+    hash_password,
     mask_text_for_logs,
     prune_revoked_tokens,
     sanitize_fields_for_persistence,
     validate_safe_path,
     validate_uploaded_file,
     verify_access_token,
+    verify_password,
 )
 from src.validation import DEMO_DISCLAIMER, validate_and_route_document
 
 logger = logging.getLogger(__name__)
 _BEARER_SCHEME = HTTPBearer(auto_error=False)
 _SAMPLE_DIR = PROJECT_ROOT / "datasets" / "sample"
+_WEB_DIR = Path(__file__).resolve().parent / "web"
 _NO_STORE_PREFIXES = (
     "/auth",
     "/documents",
@@ -90,6 +108,8 @@ _NO_STORE_PREFIXES = (
     "/audit-logs",
     "/metrics",
     "/process",
+    "/customer",
+    "/admin",
 )
 
 
@@ -292,7 +312,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=allowed_origins,
         allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
     )
 
@@ -371,6 +391,16 @@ def create_app(
                 headers={"WWW-Authenticate": "Bearer"},
             ) from exc
 
+    def require_portal_user(
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> AuthenticatedUser:
+        if user.role not in {"customer", "reviewer", "admin"}:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permissions for portal operations.",
+            )
+        return user
+
     def require_reviewer(
         user: AuthenticatedUser = Depends(get_current_user),
     ) -> AuthenticatedUser:
@@ -378,6 +408,16 @@ def create_app(
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Insufficient permissions for reviewer operations.",
+            )
+        return user
+
+    def require_admin(
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> AuthenticatedUser:
+        if user.role != "admin":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Administrator privileges required.",
             )
         return user
 
@@ -495,7 +535,7 @@ def create_app(
             ocr_result = process_document_bytes(
                 file_bytes=raw_bytes,
                 filename=sample_path.name,
-                languages=app_settings.ocr_languages,
+                languages=payload.languages or app_settings.ocr_languages,
                 enable_advanced_preprocessing=use_advanced,
                 max_file_size_bytes=app_settings.max_file_size_bytes,
                 allowed_extensions=app_settings.allowed_extensions,
@@ -563,9 +603,72 @@ def create_app(
                 validation_result.get("fields_requiring_review") or []
             ),
             page_metrics=page_metrics,
+            languages_used=ocr_result.languages_used,
+            language_fallback_used=ocr_result.language_fallback_used,
+            fallback_notice=ocr_result.fallback_notice,
             persisted_to_reviewer_db=False,
             demo_disclaimer=DEMO_DISCLAIMER,
         )
+
+    @application.get(
+        "/public/samples/{sample_name}/preview",
+        tags=["Public Demo"],
+        summary="Render a PNG preview of an allow-listed pre-generated fictional sample",
+    )
+    def preview_public_sample(sample_name: str) -> Response:
+        catalog = _load_sample_catalog(resolved_sample_dir)
+        if sample_name not in catalog:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Requested sample document is not in the public demo catalog.",
+            )
+        try:
+            sample_path = validate_safe_path(
+                resolved_sample_dir, resolved_sample_dir / sample_name
+            )
+        except FileSecurityError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid sample name.",
+            ) from exc
+        if not sample_path.is_file():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Sample document file not available.",
+            )
+
+        raw_bytes = sample_path.read_bytes()
+        ext = sample_path.suffix.lower().lstrip(".")
+        if ext == "pdf":
+            pdf_doc = pdfium.PdfDocument(raw_bytes)
+            try:
+                if len(pdf_doc) == 0:
+                    raise HTTPException(status_code=400, detail="Sample PDF has 0 pages.")
+                page = pdf_doc[0]
+                pil_img = page.render(scale=200.0 / 72.0).to_pil().convert("RGB")
+                page.close()
+            finally:
+                pdf_doc.close()
+        else:
+            pil_img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+
+        buf = io.BytesIO()
+        pil_img.save(buf, format="PNG")
+        return Response(content=buf.getvalue(), media_type="image/png")
+
+    @application.get(
+        "/public/benchmarks",
+        tags=["Public Demo"],
+        summary="Return reproducible benchmark metrics summary JSON",
+    )
+    def public_benchmarks() -> dict[str, Any]:
+        report_path = PROJECT_ROOT / "docs" / "benchmark_report.json"
+        if report_path.is_file():
+            return json.loads(report_path.read_text(encoding="utf-8"))
+        return {
+            "status": "not_generated",
+            "note": "Run `python -m datasets.benchmark` to generate docs/benchmark_report.json.",
+        }
 
     # ------------------------------------------------------------------
     # Authentication Endpoints
@@ -575,9 +678,13 @@ def create_app(
         "/auth/login",
         response_model=LoginResponse,
         tags=["Authentication"],
-        summary="Authenticate a private reviewer or admin",
+        summary="Authenticate a customer, reviewer, or admin",
     )
-    def login_endpoint(request: Request, payload: LoginRequest) -> LoginResponse:
+    def login_endpoint(
+        request: Request,
+        payload: LoginRequest,
+        conn: sqlite3.Connection = Depends(get_db),
+    ) -> LoginResponse:
         _enforce_rate_limit(
             application.state.login_limiter,
             request,
@@ -587,21 +694,32 @@ def create_app(
         )
 
         secret_key = _effective_secret()
-        if not secret_key or not application.state.configured_users:
+        if not secret_key:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Reviewer authentication is not configured on this server.",
+                detail="Authentication is not configured on this server.",
+            )
+
+        db_entry = get_db_user_auth_entry(conn, payload.username)
+        effective_users = dict(application.state.configured_users)
+        if payload.username.strip() not in effective_users and db_entry is not None:
+            effective_users[payload.username.strip()] = db_entry
+
+        if not effective_users:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Authentication is not configured on this server.",
             )
 
         auth_result = authenticate_user(
             username=payload.username,
             password=payload.password,
-            configured_users=application.state.configured_users,
+            configured_users=effective_users,
         )
         if auth_result is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid reviewer username or password.",
+                detail="Invalid username or password.",
             )
 
         username, role = auth_result
@@ -611,7 +729,76 @@ def create_app(
             secret_key=secret_key,
             ttl_seconds=application.state.settings.session_ttl_seconds,
         )
-        logger.info("Reviewer login succeeded for user=%s role=%s", username, role)
+        logger.info("Portal login succeeded for user=%s role=%s", username, role)
+        return LoginResponse(
+            access_token=token,
+            user=UserInfoSchema(
+                username=user.username, role=user.role, expires_at=user.exp
+            ),
+            demo_disclaimer=DEMO_DISCLAIMER,
+        )
+
+    @application.post(
+        "/auth/register",
+        response_model=LoginResponse,
+        status_code=status.HTTP_201_CREATED,
+        tags=["Authentication"],
+        summary="Register a new customer portal account (customer role only)",
+    )
+    def register_customer_endpoint(
+        request: Request,
+        payload: RegisterRequest,
+        conn: sqlite3.Connection = Depends(get_db),
+    ) -> LoginResponse:
+        _enforce_rate_limit(
+            application.state.login_limiter,
+            request,
+            app_settings.trust_proxy_headers,
+            action_label="account registrations",
+            trusted_nets=trusted_nets,
+        )
+
+        secret_key = _effective_secret()
+        if not secret_key:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Authentication is not configured on this server.",
+            )
+
+        clean_username = payload.username.strip()
+        if (
+            clean_username in application.state.configured_users
+            or get_db_user_auth_entry(conn, clean_username) is not None
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Username is already registered.",
+            )
+        exists_row = conn.execute(
+            "SELECT 1 FROM users WHERE username = ?", (clean_username,)
+        ).fetchone()
+        if exists_row is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Username is already registered.",
+            )
+
+        pw_hash = hash_password(payload.password)
+        # Strictly hardcode role='customer'; public signup can NEVER grant admin/reviewer.
+        create_user_record(
+            conn=conn,
+            username=clean_username,
+            role="customer",
+            password_hash=pw_hash,
+            display_name=payload.display_name,
+        )
+        token, user = create_access_token(
+            username=clean_username,
+            role="customer",
+            secret_key=secret_key,
+            ttl_seconds=application.state.settings.session_ttl_seconds,
+        )
+        logger.info("Customer account registered user=%s", clean_username)
         return LoginResponse(
             access_token=token,
             user=UserInfoSchema(
@@ -624,7 +811,7 @@ def create_app(
         "/auth/logout",
         response_model=LogoutResponse,
         tags=["Authentication"],
-        summary="Revoke the active reviewer session token",
+        summary="Revoke the active session token",
     )
     def logout_endpoint(
         user: AuthenticatedUser = Depends(get_current_user),
@@ -637,10 +824,10 @@ def create_app(
         "/auth/me",
         response_model=UserInfoSchema,
         tags=["Authentication"],
-        summary="Verify active reviewer/admin session",
+        summary="Verify active customer, reviewer, or admin session",
     )
     def auth_me_endpoint(
-        user: AuthenticatedUser = Depends(require_reviewer),
+        user: AuthenticatedUser = Depends(require_portal_user),
     ) -> UserInfoSchema:
         return UserInfoSchema(username=user.username, role=user.role, expires_at=user.exp)
 
@@ -651,8 +838,8 @@ def create_app(
     @application.post(
         "/process",
         response_model=ProcessDocumentResponse,
-        tags=["Reviewer & Admin"],
-        summary="Authorized document upload & persistence (Reviewer/Admin only)",
+        tags=["Customer & Reviewer"],
+        summary="Authorized document upload & persistence (Customer, Reviewer, or Admin)",
     )
     async def process_document_endpoint(
         request: Request,
@@ -660,7 +847,7 @@ def create_app(
         enable_advanced_preprocessing: Optional[bool] = Query(default=None),
         languages: Optional[str] = Query(default=None),
         confidence_threshold: Optional[float] = Query(default=None, ge=0.0, le=1.0),
-        user: AuthenticatedUser = Depends(require_reviewer),
+        user: AuthenticatedUser = Depends(require_portal_user),
         conn: sqlite3.Connection = Depends(get_db),
     ) -> ProcessDocumentResponse:
         _enforce_rate_limit(
@@ -745,6 +932,8 @@ def create_app(
             extraction_result=extraction_result,
             validation_result=validation_result,
             actor_id=user.username,
+            owner_username=user.username,
+            owner_role=user.role,
         )
 
         stored_doc = get_document_record(conn, doc_ref_id)
@@ -772,26 +961,31 @@ def create_app(
             fields_requiring_review=validation_result.get(
                 "fields_requiring_review", []
             ),
+            languages_used=ocr_result.languages_used,
+            language_fallback_used=ocr_result.language_fallback_used,
+            fallback_notice=ocr_result.fallback_notice,
             demo_disclaimer=DEMO_DISCLAIMER,
         )
 
     @application.get(
         "/documents",
         response_model=DocumentListResponse,
-        tags=["Reviewer & Admin"],
-        summary="List processed document records (Reviewer/Admin only)",
+        tags=["Customer & Reviewer"],
+        summary="List processed document records (customers see only their own records)",
     )
     def list_documents_endpoint(
         processing_status: Optional[str] = Query(default=None),
         review_status: Optional[str] = Query(default=None),
         limit: int = Query(default=50, ge=1, le=200),
-        _user: AuthenticatedUser = Depends(require_reviewer),
+        user: AuthenticatedUser = Depends(require_portal_user),
         conn: sqlite3.Connection = Depends(get_db),
     ) -> DocumentListResponse:
+        owner_filter = user.username if user.role == "customer" else None
         docs = list_documents(
             conn,
             processing_status=processing_status,
             review_status=review_status,
+            owner_username=owner_filter,
             limit=limit,
         )
         return DocumentListResponse(count=len(docs), documents=docs)
@@ -799,12 +993,12 @@ def create_app(
     @application.get(
         "/documents/{document_id}",
         response_model=DocumentRecordSchema,
-        tags=["Reviewer & Admin"],
-        summary="Retrieve a single masked document record (Reviewer/Admin only)",
+        tags=["Customer & Reviewer"],
+        summary="Retrieve a single masked document record (server-enforced owner isolation)",
     )
     def get_document_endpoint(
         document_id: str,
-        _user: AuthenticatedUser = Depends(require_reviewer),
+        user: AuthenticatedUser = Depends(require_portal_user),
         conn: sqlite3.Connection = Depends(get_db),
     ) -> DocumentRecordSchema:
         record = get_document_record(conn, document_id)
@@ -813,7 +1007,26 @@ def create_app(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Document record not found.",
             )
+        if user.role == "customer" and record.get("owner_username") != user.username:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: customers may only inspect their own documents.",
+            )
         return DocumentRecordSchema(**record)
+
+    @application.get(
+        "/customer/metrics",
+        response_model=MetricsResponse,
+        tags=["Customer"],
+        summary="Retrieve summary metrics scoped to the logged-in customer",
+    )
+    def customer_metrics_endpoint(
+        user: AuthenticatedUser = Depends(require_portal_user),
+        conn: sqlite3.Connection = Depends(get_db),
+    ) -> MetricsResponse:
+        owner_filter = user.username if user.role == "customer" else None
+        summary = get_summary_metrics(conn, owner_username=owner_filter)
+        return MetricsResponse(**summary, demo_disclaimer=DEMO_DISCLAIMER)
 
     @application.get(
         "/review-queue",
@@ -903,6 +1116,126 @@ def create_app(
             count=len(events),
             events=[e.to_dict() for e in events],
         )
+
+    @application.get(
+        "/admin/analytics",
+        response_model=AdminAnalyticsResponse,
+        tags=["Reviewer & Admin"],
+        summary="Aggregated classification, status, and performance analytics (Reviewer/Admin only)",
+    )
+    def admin_analytics_endpoint(
+        _user: AuthenticatedUser = Depends(require_reviewer),
+        conn: sqlite3.Connection = Depends(get_db),
+    ) -> AdminAnalyticsResponse:
+        analytics = get_admin_analytics(conn)
+        return AdminAnalyticsResponse(**analytics, demo_disclaimer=DEMO_DISCLAIMER)
+
+    @application.get(
+        "/admin/users",
+        response_model=UserListResponse,
+        tags=["Admin Management"],
+        summary="List configured and database user accounts without hashes (Admin only)",
+    )
+    def admin_list_users_endpoint(
+        _admin: AuthenticatedUser = Depends(require_admin),
+        conn: sqlite3.Connection = Depends(get_db),
+    ) -> UserListResponse:
+        users = list_user_records(conn, application.state.configured_users)
+        return UserListResponse(
+            count=len(users),
+            users=[UserListItemSchema(**u) for u in users],
+        )
+
+    @application.post(
+        "/admin/users",
+        response_model=UserListItemSchema,
+        status_code=status.HTTP_201_CREATED,
+        tags=["Admin Management"],
+        summary="Create a customer or reviewer account (Admin only)",
+    )
+    def admin_create_user_endpoint(
+        payload: AdminCreateUserRequest,
+        admin_user: AuthenticatedUser = Depends(require_admin),
+        conn: sqlite3.Connection = Depends(get_db),
+    ) -> UserListItemSchema:
+        clean_username = payload.username.strip()
+        if clean_username in application.state.configured_users:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Username already exists in server environment configuration.",
+            )
+        exists = conn.execute(
+            "SELECT 1 FROM users WHERE username = ?", (clean_username,)
+        ).fetchone()
+        if exists is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Username is already registered.",
+            )
+        created = create_user_record(
+            conn=conn,
+            username=clean_username,
+            role=payload.role,
+            password_hash=hash_password(payload.password),
+            display_name=payload.display_name,
+        )
+        logger.info(
+            "Admin user=%s created account user=%s role=%s",
+            admin_user.username,
+            clean_username,
+            payload.role,
+        )
+        return UserListItemSchema(
+            username=created["username"],
+            role=created["role"],
+            display_name=created["display_name"],
+            source="database",
+            is_active=True,
+            document_count=0,
+            created_at=created["created_at"],
+        )
+
+    @application.patch(
+        "/admin/users/{username}",
+        tags=["Admin Management"],
+        summary="Enable or disable a database-managed user account (Admin only)",
+    )
+    def admin_toggle_user_endpoint(
+        username: str,
+        payload: AdminToggleUserRequest,
+        admin_user: AuthenticatedUser = Depends(require_admin),
+        conn: sqlite3.Connection = Depends(get_db),
+    ) -> dict[str, Any]:
+        if username == admin_user.username:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Administrators cannot deactivate their own active session account.",
+            )
+        updated = set_user_active_status(conn, username, payload.is_active)
+        if not updated:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Database-managed user not found.",
+            )
+        return {"username": username, "is_active": payload.is_active}
+
+    # ------------------------------------------------------------------
+    # Unified Fintech Web Portal Assets & SPA Routes
+    # ------------------------------------------------------------------
+    if (_WEB_DIR / "index.html").is_file():
+        application.mount(
+            "/web-assets",
+            StaticFiles(directory=str(_WEB_DIR)),
+            name="web-assets",
+        )
+
+        @application.get("/", include_in_schema=False)
+        @application.get("/demo", include_in_schema=False)
+        @application.get("/customer", include_in_schema=False)
+        @application.get("/reviewer", include_in_schema=False)
+        @application.get("/admin", include_in_schema=False)
+        def serve_web_portal() -> FileResponse:
+            return FileResponse(_WEB_DIR / "index.html")
 
     return application
 

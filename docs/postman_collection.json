@@ -1,0 +1,350 @@
+{
+  "info": {
+    "name": "VeriFlow KYC — PS-03 Intelligent KYC Document Processing API",
+    "description": "Complete Postman v2.1 collection covering Public Demo, Customer Portal (server-side owner isolation), Reviewer/Admin Portal, security/RBAC negative tests, and audit trail verification. Configure base_url and demo credentials in the accompanying Postman environment.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000" },
+    { "key": "customer_token", "value": "" },
+    { "key": "customer2_token", "value": "" },
+    { "key": "reviewer_token", "value": "" },
+    { "key": "admin_token", "value": "" },
+    { "key": "customer_doc_id", "value": "" },
+    { "key": "review_doc_id", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "01 - System & Public Demo",
+      "item": [
+        {
+          "name": "GET /health",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Status 200 OK', () => pm.response.to.have.status(200));",
+            "pm.test('OCR & DB healthy', () => { const j = pm.response.json(); pm.expect(j.database).to.eql('ok'); pm.expect(j.tesseract_available).to.be.true; });"
+          ] } }],
+          "request": { "method": "GET", "url": "{{base_url}}/health" }
+        },
+        {
+          "name": "GET /public/samples",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Status 200 OK', () => pm.response.to.have.status(200));",
+            "pm.test('16 fictional samples available', () => pm.expect(pm.response.json().count).to.eql(16));"
+          ] } }],
+          "request": { "method": "GET", "url": "{{base_url}}/public/samples" }
+        },
+        {
+          "name": "GET /public/samples/sample_form.png/preview",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('PNG preview returned', () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('Content-Type')).to.include('image/png'); });"
+          ] } }],
+          "request": { "method": "GET", "url": "{{base_url}}/public/samples/sample_form.png/preview" }
+        },
+        {
+          "name": "POST /public/process-sample (Isolated Demo)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Status 200 OK', () => pm.response.to.have.status(200));",
+            "pm.test('Isolated & masked ID', () => { const j = pm.response.json(); pm.expect(j.persisted_to_reviewer_db).to.be.false; pm.expect(j.fields.id_number.value).to.eql('******4829'); pm.expect(pm.response.text()).to.not.include('KYC-104829'); });"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"sample_name\": \"sample_form.png\",\n  \"enable_advanced_preprocessing\": true,\n  \"confidence_threshold\": 0.75,\n  \"languages\": \"eng\"\n}" },
+            "url": "{{base_url}}/public/process-sample"
+          }
+        },
+        {
+          "name": "POST /public/process-sample (Telugu Fallback Test)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Status 200 OK', () => pm.response.to.have.status(200));"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"sample_name\": \"sample_form.png\",\n  \"languages\": \"eng+tel\"\n}" },
+            "url": "{{base_url}}/public/process-sample"
+          }
+        },
+        {
+          "name": "GET /public/benchmarks",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Status 200 OK', () => pm.response.to.have.status(200));"
+          ] } }],
+          "request": { "method": "GET", "url": "{{base_url}}/public/benchmarks" }
+        }
+      ]
+    },
+    {
+      "name": "02 - Authentication & Privilege Protection",
+      "item": [
+        {
+          "name": "POST /auth/register (Reject Admin Escalation -> 422)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Role escalation rejected', () => pm.expect(pm.response.code).to.be.oneOf([400, 422]));"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"username\": \"evil_admin_try\",\n  \"password\": \"StrongPass#123\",\n  \"role\": \"admin\"\n}" },
+            "url": "{{base_url}}/auth/register"
+          }
+        },
+        {
+          "name": "POST /auth/login (Customer)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Customer login 200', () => pm.response.to.have.status(200));",
+            "const j = pm.response.json();",
+            "pm.collectionVariables.set('customer_token', j.access_token);",
+            "pm.test('Role is customer', () => pm.expect(j.user.role).to.eql('customer'));"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"username\": \"{{customer_username}}\",\n  \"password\": \"{{customer_password}}\"\n}" },
+            "url": "{{base_url}}/auth/login"
+          }
+        },
+        {
+          "name": "POST /auth/login (Reviewer)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Reviewer login 200', () => pm.response.to.have.status(200));",
+            "const j = pm.response.json();",
+            "pm.collectionVariables.set('reviewer_token', j.access_token);"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"username\": \"{{reviewer_username}}\",\n  \"password\": \"{{reviewer_password}}\"\n}" },
+            "url": "{{base_url}}/auth/login"
+          }
+        },
+        {
+          "name": "POST /auth/login (Admin)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Admin login 200', () => pm.response.to.have.status(200));",
+            "const j = pm.response.json();",
+            "pm.collectionVariables.set('admin_token', j.access_token);"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"username\": \"{{admin_username}}\",\n  \"password\": \"{{admin_password}}\"\n}" },
+            "url": "{{base_url}}/auth/login"
+          }
+        },
+        {
+          "name": "GET /auth/me (Customer)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));"
+          ] } }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+            "url": "{{base_url}}/auth/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - Security & Authorization Negative Checks",
+      "item": [
+        {
+          "name": "GET /review-queue (Unauthenticated -> 401)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Blocked with 401', () => pm.response.to.have.status(401));"
+          ] } }],
+          "request": { "method": "GET", "url": "{{base_url}}/review-queue" }
+        },
+        {
+          "name": "GET /review-queue (Customer Role -> 403)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Customer forbidden 403', () => pm.response.to.have.status(403));"
+          ] } }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+            "url": "{{base_url}}/review-queue"
+          }
+        },
+        {
+          "name": "GET /audit-logs (Customer Role -> 403)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Customer forbidden 403', () => pm.response.to.have.status(403));"
+          ] } }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+            "url": "{{base_url}}/audit-logs"
+          }
+        },
+        {
+          "name": "GET /admin/users (Reviewer Role -> 403)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Reviewer forbidden on admin endpoint 403', () => pm.response.to.have.status(403));"
+          ] } }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{reviewer_token}}" }],
+            "url": "{{base_url}}/admin/users"
+          }
+        },
+        {
+          "name": "POST /process (Invalid Upload -> 400)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Invalid upload rejected 400', () => pm.response.to.have.status(400));"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+            "body": { "mode": "formdata", "formdata": [{ "key": "file", "type": "file", "src": "README.md" }] },
+            "url": "{{base_url}}/process"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - Customer Portal Operations",
+      "item": [
+        {
+          "name": "POST /process (Customer Upload Sample Form)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));",
+            "const j = pm.response.json();",
+            "pm.collectionVariables.set('customer_doc_id', j.document.document_ref_id);",
+            "pm.test('ID masked in response', () => pm.expect(pm.response.text()).to.not.include('KYC-104829'));"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+            "body": { "mode": "formdata", "formdata": [{ "key": "file", "type": "file", "src": "datasets/sample/sample_form.png" }] },
+            "url": "{{base_url}}/process"
+          }
+        },
+        {
+          "name": "GET /documents (Customer Scoped List)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));"
+          ] } }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+            "url": "{{base_url}}/documents"
+          }
+        },
+        {
+          "name": "GET /documents/{id} (Customer Own Record)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));"
+          ] } }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+            "url": "{{base_url}}/documents/{{customer_doc_id}}"
+          }
+        },
+        {
+          "name": "GET /customer/metrics",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));"
+          ] } }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+            "url": "{{base_url}}/customer/metrics"
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 - Reviewer & Admin Operations",
+      "item": [
+        {
+          "name": "POST /process (Upload Missing-ID Form for Review)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));",
+            "const j = pm.response.json();",
+            "pm.collectionVariables.set('review_doc_id', j.document.document_ref_id);",
+            "pm.test('Routed to manual_review', () => pm.expect(j.document.processing_status).to.eql('manual_review'));"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{reviewer_token}}" }],
+            "body": { "mode": "formdata", "formdata": [{ "key": "file", "type": "file", "src": "datasets/sample/form_missing_id.png" }] },
+            "url": "{{base_url}}/process"
+          }
+        },
+        {
+          "name": "GET /review-queue",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));"
+          ] } }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{reviewer_token}}" }],
+            "url": "{{base_url}}/review-queue"
+          }
+        },
+        {
+          "name": "POST /documents/{id}/review (Correct ID Number)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));",
+            "pm.test('Masked corrected ID', () => { const j = pm.response.json(); pm.expect(j.document.fields.id_number.value).to.eql('*******8877'); pm.expect(pm.response.text()).to.not.include('DEMO-998877'); });"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{reviewer_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"field_name\": \"id_number\",\n  \"action\": \"corrected\",\n  \"corrected_value\": \"DEMO-998877\",\n  \"comment\": \"Postman verified synthetic correction\"\n}" },
+            "url": "{{base_url}}/documents/{{review_doc_id}}/review"
+          }
+        },
+        {
+          "name": "GET /metrics",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{reviewer_token}}" }],
+            "url": "{{base_url}}/metrics"
+          }
+        },
+        {
+          "name": "GET /admin/analytics",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{reviewer_token}}" }],
+            "url": "{{base_url}}/admin/analytics"
+          }
+        },
+        {
+          "name": "GET /audit-logs",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{reviewer_token}}" }],
+            "url": "{{base_url}}/audit-logs?document_id={{review_doc_id}}"
+          }
+        },
+        {
+          "name": "GET /admin/users (Admin Only)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));",
+            "pm.test('No password hashes leaked', () => pm.expect(pm.response.text()).to.not.include('pbkdf2'));"
+          ] } }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{admin_token}}" }],
+            "url": "{{base_url}}/admin/users"
+          }
+        },
+        {
+          "name": "POST /auth/logout (Revoke Customer Session)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+            "url": "{{base_url}}/auth/logout"
+          }
+        }
+      ]
+    }
+  ]
+}

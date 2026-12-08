@@ -14,7 +14,7 @@ _PBKDF2_ALGO = "sha256"
 _PBKDF2_ITERATIONS = 310_000
 _MIN_VERIFY_ITERATIONS = 100_000
 _HASH_PREFIX = "pbkdf2_sha256"
-_VALID_ROLES = {"reviewer", "admin", "public"}
+_VALID_ROLES = {"customer", "reviewer", "admin", "public"}
 
 
 class AuthError(ValueError):

@@ -1,13 +1,9 @@
 services:
   - type: web
-    name: intelligent-kyc-api
+    name: intelligent-kyc-platform
     runtime: docker
-    plan: starter
+    plan: free
     healthCheckPath: /health
-    disk:
-      name: kyc-sqlite-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: APP_ENV
         value: production
@@ -15,10 +11,14 @@ services:
         value: "true"
       - key: TRUST_PROXY_HEADERS
         value: "true"
+      # Free-tier ephemeral SQLite path; upgrade to Starter Disk (/var/data/kyc_records.db)
+      # or external managed PostgreSQL for permanent persistence across free-tier restarts.
       - key: DATABASE_PATH
-        value: /var/data/kyc_records.db
+        value: /tmp/kyc_records.db
       - key: MAX_FILE_SIZE_MB
         value: "5"
+      - key: OCR_LANGUAGES
+        value: eng
       - key: PUBLIC_RATE_LIMIT_REQUESTS
         value: "20"
       - key: PUBLIC_RATE_LIMIT_WINDOW_SEC
@@ -33,6 +33,10 @@ services:
         generateValue: true
       - key: SESSION_TTL_MINUTES
         value: "60"
+      - key: CUSTOMER_USERNAME
+        sync: false
+      - key: CUSTOMER_PASSWORD_HASH
+        sync: false
       - key: REVIEWER_USERNAME
         sync: false
       - key: REVIEWER_PASSWORD_HASH
