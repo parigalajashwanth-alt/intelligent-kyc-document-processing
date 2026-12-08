@@ -82,12 +82,21 @@ class PageQualityMetricSchema(BaseModel):
     enhanced: bool
 
 
+class SensitiveRegionSchema(BaseModel):
+    """Bounding box coordinate for a sensitive identifier redacted in previews."""
+
+    page: int = 1
+    bbox: list[int]
+    masked_value: str = "****"
+
+
 class ProcessDocumentResponse(BaseModel):
     """Response returned after uploading and processing a KYC document."""
 
     document: DocumentRecordSchema
     page_metrics: list[PageQualityMetricSchema] = Field(default_factory=list)
     fields_requiring_review: list[str] = Field(default_factory=list)
+    sensitive_bboxes: list[SensitiveRegionSchema] = Field(default_factory=list)
     languages_used: str = "eng"
     language_fallback_used: bool = False
     fallback_notice: Optional[str] = None
@@ -187,6 +196,7 @@ class PublicDemoProcessResponse(BaseModel):
     validation_reasons: list[str] = Field(default_factory=list)
     fields: dict[str, Any] = Field(default_factory=dict)
     fields_requiring_review: list[str] = Field(default_factory=list)
+    sensitive_bboxes: list[SensitiveRegionSchema] = Field(default_factory=list)
     page_metrics: list[PageQualityMetricSchema] = Field(default_factory=list)
     languages_used: str = "eng"
     language_fallback_used: bool = False

@@ -71,14 +71,17 @@ _CATEGORY_RULES: dict[str, list[tuple[str, float, str]]] = {
     ],
     "id_card": [
         (r"\b(?:identity\s+card|id\s+card|identification\s+card)\b", 3.8, "phrase: identity/id card"),
+        (r"\b(?:aadhaar|aadhar|adhaar|uidai|unique\s+identification)\b", 3.6, "keyword: aadhaar-style id"),
+        (r"\b(?:vid|virtual\s+id|enrol(?:l)?ment\s*(?:no|num|number)?)\b", 2.4, "keyword: virtual/enrolment id"),
         (r"\b(?:demo\s+id|card\s+no\.?|card\s+number)\b", 2.6, "keyword: card identifier"),
         (r"\b(?:valid\s+thru|valid\s+until|expiry\s+date)\b", 2.4, "keyword: card validity date"),
-        (r"\b(?:issue\s+date|issued\s+on)\b", 1.8, "keyword: issue date"),
+        (r"\b(?:issue\s+date|issued\s+on|download\s+date)\b", 1.8, "keyword: issue/download date"),
         (r"\b(?:cardholder|holder\s+name)\b", 2.2, "keyword: cardholder"),
         (r"\b(?:id\s+number|id\s+no\.?|identity\s+no\.?)\b", 1.8, "keyword: id number"),
-        (r"\b(?:dob|date\s+of\s+birth)\b", 1.2, "keyword: date of birth"),
-        (r"\b(?:blood\s+group|nationality|gender|sex)\b", 1.2, "keyword: personal attribute"),
-        (r"(?:గుర్తింపు\s+కార్డు|కార్డు\s+సంఖ్య|పుట్టిన\s+తేదీ)", 3.0, "telugu: id card keyword"),
+        (r"\b(?:dob|date\s+of\s+birth|year\s+of\s+birth|yob)\b", 1.6, "keyword: dob/yob"),
+        (r"\b(?:blood\s+group|nationality|gender|sex|male|female|transgender)\b", 1.8, "keyword: personal/gender attribute"),
+        (r"\b(?:government\s+of|govt\.?\s+of|helpdesk|mera\s+aadhaar|meri\s+pehchaan)\b", 1.8, "keyword: authority-style id cue"),
+        (r"(?:గుర్తింపు\s+కార్డు|కార్డు\s+సంఖ్య|పుట్టిన\s+తేదీ|పుట్టిన\s+సంవత్సరం|ఆధార్|విఐడి|పురుషుడు|స్త్రీ|భారత\s+ప్రభుత్వం)", 3.0, "telugu: id card keyword"),
     ],
     "letter": [
         (r"\bto\s+whom\s+it\s+may\s+concern\b", 3.2, "phrase: to whom it may concern"),
@@ -107,6 +110,13 @@ def _count_price_lines(lines: Iterable[str]) -> int:
 def _count_prose_lines(lines: Iterable[str]) -> int:
     """Count narrative sentence-like lines typical of letters."""
     return sum(1 for line in lines if len(line.split()) >= 10)
+
+
+def _has_grouped_id_pattern(text: str) -> bool:
+    """Detect 12-digit Aadhaar-like or 16-digit VID grouped numeric ID patterns."""
+    return bool(
+        re.search(r"(?<!\d)\d{4}[\s\-]+\d{4}[\s\-]+\d{4}(?:[\s\-]+\d{4})?(?!\d)", text)
+    )
 
 
 def classify_text(
@@ -154,6 +164,10 @@ def classify_text(
     if len(lines) <= 10 and word_count <= 75 and scores["id_card"] >= 1.8:
         scores["id_card"] += 1.2
         reasons["id_card"].append("layout: compact card-length text")
+
+    if price_lines < 2 and _has_grouped_id_pattern(cleaned):
+        scores["id_card"] += 2.6
+        reasons["id_card"].append("layout: 12/16-digit grouped ID number")
 
     prose_lines = _count_prose_lines(lines)
     if prose_lines >= 2:

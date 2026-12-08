@@ -106,6 +106,13 @@ def validate_date(
     if cleaned.lower() in _PLACEHOLDER_VALUES:
         return False, ["Date is empty or a placeholder value."], None
 
+    if matched_label == "year_of_birth" and re.fullmatch(r"(?:19|20)\d{2}", cleaned):
+        year_num = int(cleaned)
+        today = reference_today or date.today()
+        if 1900 <= year_num <= today.year:
+            return True, [], cleaned
+        return False, [f"Year of birth {year_num} is outside valid bounds."], None
+
     parsed = parse_date_string(cleaned)
     if parsed is None:
         return (
@@ -136,21 +143,39 @@ def validate_id_number(
     value: str,
     demo_id_regex: Optional[str] = None,
 ) -> tuple[bool, list[str], Optional[str]]:
-    """Validate an extracted demo ID number against configurable demo rules.
+    """Validate an extracted demo ID, synthetic 12-digit ID, or 16-digit VID.
 
-    Note: This checks demo syntax only and is not official KYC verification.
+    Note: This checks syntax only and is not official Aadhaar or KYC verification.
     """
-    pattern = demo_id_regex or get_settings().demo_id_regex
-    cleaned = (value or "").strip().upper()
+    cleaned = re.sub(r"\s+", " ", (value or "").strip().upper())
     if cleaned.lower() in _PLACEHOLDER_VALUES:
         return False, ["ID number is empty or a placeholder value."], None
-    if not re.fullmatch(pattern, cleaned):
-        return (
-            False,
-            [f"ID number does not match configured demo format ({pattern})."],
-            None,
-        )
-    return True, [], cleaned
+
+    if demo_id_regex is not None:
+        if not re.fullmatch(demo_id_regex, cleaned):
+            return (
+                False,
+                [f"ID number does not match configured demo format ({demo_id_regex})."],
+                None,
+            )
+        return True, [], cleaned
+
+    default_pattern = get_settings().demo_id_regex
+    if re.fullmatch(default_pattern, cleaned):
+        return True, [], cleaned
+
+    if re.fullmatch(r"\d{4}[\s\-]?\d{4}[\s\-]?\d{4}(?:[\s\-]?\d{4})?", cleaned):
+        digits = re.sub(r"\D", "", cleaned)
+        if len(set(digits)) <= 1:
+            return False, ["ID number cannot consist of a single repeated digit."], None
+        grouped = " ".join(digits[i : i + 4] for i in range(0, len(digits), 4))
+        return True, [], grouped
+
+    return (
+        False,
+        [f"ID number does not match configured demo format ({default_pattern}) or 12/16-digit synthetic ID."],
+        None,
+    )
 
 
 def validate_address(value: str) -> tuple[bool, list[str], Optional[str]]:

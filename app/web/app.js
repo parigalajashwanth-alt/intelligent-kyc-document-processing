@@ -112,7 +112,7 @@
     if (portal === "reviewer") renderReviewerPortalState();
   }
 
-  function drawBboxOverlay(canvas, img, fields, activeField = null) {
+  function drawBboxOverlay(canvas, img, fields, activeField = null, sensitiveBboxes = []) {
     if (!canvas || !img) return;
     canvas.width = img.naturalWidth || img.width;
     canvas.height = img.naturalHeight || img.height;
@@ -120,6 +120,38 @@
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
+    // 1. Physically redact every sensitive ID/VID region on the canvas before drawing outlines.
+    const toRedact = [];
+    const seenKeys = new Set();
+    (sensitiveBboxes || []).forEach((reg) => {
+      if (reg && Array.isArray(reg.bbox) && reg.bbox.length === 4) {
+        const key = reg.bbox.join(",");
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+          toRedact.push({ bbox: reg.bbox.map(Number), label: reg.masked_value || "****" });
+        }
+      }
+    });
+    const idField = (fields || {}).id_number;
+    if (idField && Array.isArray(idField.bbox) && idField.bbox.length === 4) {
+      const key = idField.bbox.join(",");
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        toRedact.push({ bbox: idField.bbox.map(Number), label: idField.value || "****" });
+      }
+    }
+    toRedact.forEach(({ bbox, label }) => {
+      const [rx1, ry1, rx2, ry2] = bbox;
+      const rw = Math.max(24, rx2 - rx1 + 4);
+      const rh = Math.max(16, ry2 - ry1 + 4);
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(Math.max(0, rx1 - 2), Math.max(0, ry1 - 2), rw, rh);
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 12px monospace";
+      ctx.fillText(String(label), Math.max(2, rx1 + 2), Math.max(12, ry1 + Math.round(rh * 0.68)));
+    });
+
+    // 2. Draw bounding box borders & field tags.
     Object.entries(fields || {}).forEach(([fname, fdata]) => {
       const bbox = fdata && fdata.bbox;
       if (!Array.isArray(bbox) || bbox.length !== 4) return;
@@ -323,14 +355,14 @@
         const img = new Image();
         img.onload = () => {
           state.publicPreviewImg = img;
-          drawBboxOverlay($("publicBboxCanvas"), img, res.fields);
+          drawBboxOverlay($("publicBboxCanvas"), img, res.fields, null, res.sensitive_bboxes || []);
         };
         img.src = URL.createObjectURL(previewBlob);
       }
 
       renderFieldsTable($("publicFieldsTable").querySelector("tbody"), res.fields, (fname) => {
         if (state.publicPreviewImg) {
-          drawBboxOverlay($("publicBboxCanvas"), state.publicPreviewImg, res.fields, fname);
+          drawBboxOverlay($("publicBboxCanvas"), state.publicPreviewImg, res.fields, fname, res.sensitive_bboxes || []);
         }
       });
 
@@ -462,9 +494,10 @@
       $("custProgressBar").style.width = "100%";
 
       const doc = res.document;
+      const sensitiveBboxes = res.sensitive_bboxes || [];
       const previewImg = await fileToPreviewImage(file);
       if (previewImg) {
-        state.sessionPreviews[doc.document_ref_id] = previewImg;
+        state.sessionPreviews[doc.document_ref_id] = { img: previewImg, sensitiveBboxes };
       }
 
       const banner = $("custStatusBanner");
@@ -482,7 +515,7 @@
 
       if (previewImg) {
         state.custPreviewImg = previewImg;
-        drawBboxOverlay($("custBboxCanvas"), previewImg, doc.fields);
+        drawBboxOverlay($("custBboxCanvas"), previewImg, doc.fields, null, sensitiveBboxes);
         $("custPreviewNote").classList.add("hidden");
       } else {
         const ctx = $("custBboxCanvas").getContext("2d");
@@ -498,7 +531,7 @@
       }
 
       renderFieldsTable($("custFieldsTable").querySelector("tbody"), doc.fields, (fname) => {
-        if (previewImg) drawBboxOverlay($("custBboxCanvas"), previewImg, doc.fields, fname);
+        if (previewImg) drawBboxOverlay($("custBboxCanvas"), previewImg, doc.fields, fname, sensitiveBboxes);
       });
       $("custReasonsBox").innerHTML = `
         <div><strong>Classification:</strong> ${escapeHtml(doc.document_type)} (${(doc.classification_confidence * 100).toFixed(1)}%) — ${escapeHtml((doc.classification_reasons || []).join(", "))}</div>
@@ -609,10 +642,12 @@
       rBox.classList.add("hidden");
     }
 
-    const previewImg = state.sessionPreviews[doc.document_ref_id];
+    const previewEntry = state.sessionPreviews[doc.document_ref_id];
+    const previewImg = previewEntry && previewEntry.img ? previewEntry.img : null;
+    const previewSensitive = previewEntry && previewEntry.sensitiveBboxes ? previewEntry.sensitiveBboxes : [];
     const canvas = $("revBboxCanvas");
     if (previewImg) {
-      drawBboxOverlay(canvas, previewImg, doc.fields);
+      drawBboxOverlay(canvas, previewImg, doc.fields, null, previewSensitive);
     } else {
       const ctx = canvas.getContext("2d");
       canvas.width = 540;
@@ -642,7 +677,7 @@
     renderFieldsTable($("revFieldsTable").querySelector("tbody"), fields, (fname) => {
       fieldSel.value = fname;
       updateCurrentReviewFieldInfo(doc);
-      if (previewImg) drawBboxOverlay(canvas, previewImg, fields, fname);
+      if (previewImg) drawBboxOverlay(canvas, previewImg, fields, fname, previewSensitive);
     });
   }
 
@@ -957,7 +992,12 @@
       try {
         const res = await apiFetch(`/process?${params.toString()}`, { method: "POST", body: fd });
         const img = await fileToPreviewImage(file);
-        if (img) state.sessionPreviews[res.document.document_ref_id] = img;
+        if (img) {
+          state.sessionPreviews[res.document.document_ref_id] = {
+            img,
+            sensitiveBboxes: res.sensitive_bboxes || [],
+          };
+        }
         statusBox.innerHTML = `<div class="alert alert-success">Processed <code>${escapeHtml(res.document.document_ref_id)}</code> — Status: <strong>${escapeHtml(res.document.processing_status)}</strong></div>`;
         await Promise.all([loadReviewerOverview(), loadReviewQueue()]);
       } catch (e) {

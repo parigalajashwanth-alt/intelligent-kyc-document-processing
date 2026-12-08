@@ -27,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 import pypdfium2 as pdfium
 
+from app.review import redact_sensitive_regions
 from app.schemas import (
     AdminAnalyticsResponse,
     AdminCreateUserRequest,
@@ -69,7 +70,7 @@ from src.database import (
     save_processing_result,
     set_user_active_status,
 )
-from src.extraction import extract_document_info
+from src.extraction import extract_document_info, find_sensitive_ocr_bboxes
 from src.ocr_engine import (
     DocumentReadError,
     OCREngineError,
@@ -605,6 +606,11 @@ def create_app(
             fields_requiring_review=list(
                 validation_result.get("fields_requiring_review") or []
             ),
+            sensitive_bboxes=[
+                r
+                for r in (extraction_result.get("sensitive_bboxes") or [])
+                if r.get("page", 1) == 1
+            ],
             page_metrics=page_metrics,
             languages_used=ocr_result.languages_used,
             language_fallback_used=ocr_result.language_fallback_used,
@@ -616,7 +622,7 @@ def create_app(
     @application.get(
         "/public/samples/{sample_name}/preview",
         tags=["Public Demo"],
-        summary="Render a PNG preview of an allow-listed pre-generated fictional sample",
+        summary="Render a redacted PNG preview of an allow-listed pre-generated fictional sample",
     )
     def preview_public_sample(sample_name: str) -> Response:
         catalog = _load_sample_catalog(resolved_sample_dir)
@@ -641,19 +647,35 @@ def create_app(
             )
 
         raw_bytes = sample_path.read_bytes()
-        ext = sample_path.suffix.lower().lstrip(".")
-        if ext == "pdf":
-            pdf_doc = pdfium.PdfDocument(raw_bytes)
-            try:
-                if len(pdf_doc) == 0:
-                    raise HTTPException(status_code=400, detail="Sample PDF has 0 pages.")
-                page = pdf_doc[0]
-                pil_img = page.render(scale=200.0 / 72.0).to_pil().convert("RGB")
-                page.close()
-            finally:
-                pdf_doc.close()
+        ocr_res = process_document_bytes(
+            file_bytes=raw_bytes,
+            filename=sample_path.name,
+            languages=app_settings.ocr_languages,
+            enable_advanced_preprocessing=app_settings.enable_advanced_preprocessing,
+            max_file_size_bytes=app_settings.max_file_size_bytes,
+            allowed_extensions=app_settings.allowed_extensions,
+        )
+        page1 = ocr_res.pages[0]
+        if page1.preview_image is not None:
+            rgb_array = page1.preview_image[:, :, ::-1]
+            pil_img = Image.fromarray(rgb_array)
         else:
-            pil_img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+            ext = sample_path.suffix.lower().lstrip(".")
+            if ext == "pdf":
+                pdf_doc = pdfium.PdfDocument(raw_bytes)
+                try:
+                    page = pdf_doc[0]
+                    pil_img = page.render(scale=200.0 / 72.0).to_pil().convert("RGB")
+                    page.close()
+                finally:
+                    pdf_doc.close()
+            else:
+                pil_img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+
+        sensitive = [r for r in find_sensitive_ocr_bboxes(page1) if r.get("page", 1) == 1]
+        pil_img = redact_sensitive_regions(pil_img, sensitive_bboxes=sensitive)
+        for p in ocr_res.pages:
+            p.preview_image = None
 
         buf = io.BytesIO()
         pil_img.save(buf, format="PNG")
@@ -966,6 +988,11 @@ def create_app(
             fields_requiring_review=validation_result.get(
                 "fields_requiring_review", []
             ),
+            sensitive_bboxes=[
+                r
+                for r in (extraction_result.get("sensitive_bboxes") or [])
+                if r.get("page", 1) == 1
+            ],
             languages_used=ocr_result.languages_used,
             language_fallback_used=ocr_result.language_fallback_used,
             fallback_notice=ocr_result.fallback_notice,

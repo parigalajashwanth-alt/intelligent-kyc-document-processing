@@ -13,6 +13,7 @@ from src.extraction.field_extractor import (
     FieldCandidate,
     extract_document_info,
     extract_fields,
+    find_sensitive_ocr_bboxes,
 )
 
 __all__ = [
@@ -26,4 +27,5 @@ __all__ = [
     "classify_text",
     "extract_document_info",
     "extract_fields",
+    "find_sensitive_ocr_bboxes",
 ]

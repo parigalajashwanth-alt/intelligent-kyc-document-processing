@@ -207,6 +207,7 @@ def _display_processing_result(
     st.session_state.setdefault("preview_images", {})[doc_id] = {
         "bytes": raw_bytes,
         "filename": filename,
+        "sensitive_bboxes": result.get("sensitive_bboxes", []),
     }
 
     status_val = doc["processing_status"]
@@ -232,7 +233,11 @@ def _display_processing_result(
         st.markdown("#### Document Preview (Session Memory Only)")
         pil_img = render_preview_image_from_bytes(raw_bytes, filename)
         if pil_img is not None:
-            annotated = draw_field_bounding_boxes(pil_img, doc.get("fields", {}))
+            annotated = draw_field_bounding_boxes(
+                pil_img,
+                doc.get("fields", {}),
+                sensitive_bboxes=result.get("sensitive_bboxes"),
+            )
             st.image(
                 annotated,
                 caption="Green: valid | Amber/Red: flagged for review",
@@ -276,7 +281,11 @@ def _display_public_sample_result(
         st.markdown("#### Fictional Sample Preview (Isolated)")
         pil_img = render_preview_image_from_bytes(raw_bytes, filename)
         if pil_img is not None:
-            annotated = draw_field_bounding_boxes(pil_img, result.get("fields", {}))
+            annotated = draw_field_bounding_boxes(
+                pil_img,
+                result.get("fields", {}),
+                sensitive_bboxes=result.get("sensitive_bboxes"),
+            )
             st.image(
                 annotated,
                 caption="Green: valid | Amber/Red: flagged for review",

@@ -35,13 +35,74 @@ def render_preview_image_from_bytes(
         return None
 
 
+def _collect_sensitive_boxes(
+    fields: dict[str, Any],
+    sensitive_bboxes: Optional[list[dict[str, Any]]] = None,
+) -> list[tuple[list[int], str]]:
+    """Gather all sensitive ID/VID bounding boxes and their masked labels."""
+    boxes: list[tuple[list[int], str]] = []
+    seen: set[tuple[int, int, int, int]] = set()
+
+    for region in sensitive_bboxes or []:
+        bbox = region.get("bbox")
+        if isinstance(bbox, list) and len(bbox) == 4:
+            coords = [int(v) for v in bbox]
+            key = tuple(coords)
+            if key not in seen:
+                seen.add(key)
+                boxes.append((coords, str(region.get("masked_value") or "****")))
+
+    id_field = (fields or {}).get("id_number") or {}
+    id_bbox = id_field.get("bbox")
+    if isinstance(id_bbox, list) and len(id_bbox) == 4:
+        coords = [int(v) for v in id_bbox]
+        key = tuple(coords)
+        if key not in seen:
+            seen.add(key)
+            boxes.append((coords, str(id_field.get("value") or "****")))
+
+    for cand in id_field.get("candidates") or []:
+        cb = cand.get("bbox") if isinstance(cand, dict) else None
+        if isinstance(cb, list) and len(cb) == 4:
+            coords = [int(v) for v in cb]
+            key = tuple(coords)
+            if key not in seen:
+                seen.add(key)
+                boxes.append((coords, str(cand.get("value") or "****")))
+
+    return boxes
+
+
+def redact_sensitive_regions(
+    base_image: Image.Image,
+    fields: Optional[dict[str, Any]] = None,
+    sensitive_bboxes: Optional[list[dict[str, Any]]] = None,
+) -> Image.Image:
+    """Physically redact sensitive ID/VID pixel regions on a preview image."""
+    redacted = base_image.copy()
+    draw = ImageDraw.Draw(redacted)
+    for coords, masked_text in _collect_sensitive_boxes(fields or {}, sensitive_bboxes):
+        x1, y1, x2, y2 = coords
+        pad_x1 = max(0, x1 - 2)
+        pad_y1 = max(0, y1 - 2)
+        pad_x2 = min(redacted.width, x2 + 2)
+        pad_y2 = min(redacted.height, y2 + 2)
+        draw.rectangle([(pad_x1, pad_y1), (pad_x2, pad_y2)], fill=(15, 23, 42))
+        text_y = pad_y1 + max(1, ((pad_y2 - pad_y1) - 11) // 2)
+        draw.text((pad_x1 + 4, text_y), masked_text, fill=(248, 250, 252))
+    return redacted
+
+
 def draw_field_bounding_boxes(
     base_image: Image.Image,
     fields: dict[str, Any],
     highlight_field: Optional[str] = None,
+    sensitive_bboxes: Optional[list[dict[str, Any]]] = None,
 ) -> Image.Image:
-    """Draw OCR field bounding boxes onto a copy of the preview image."""
-    annotated = base_image.copy()
+    """Redact sensitive ID pixels and draw OCR field bounding boxes onto a preview copy."""
+    annotated = redact_sensitive_regions(
+        base_image, fields=fields, sensitive_bboxes=sensitive_bboxes
+    )
     draw = ImageDraw.Draw(annotated)
 
     for field_name, fdata in fields.items():
@@ -162,7 +223,10 @@ def render_review_queue_page(
             )
             if pil_img is not None:
                 annotated = draw_field_bounding_boxes(
-                    pil_img, fields, highlight_field=default_field
+                    pil_img,
+                    fields,
+                    highlight_field=default_field,
+                    sensitive_bboxes=cached_entry.get("sensitive_bboxes"),
                 )
                 st.image(
                     annotated,

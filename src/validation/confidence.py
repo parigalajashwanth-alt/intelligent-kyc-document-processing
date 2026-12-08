@@ -128,6 +128,16 @@ def evaluate_confidence_and_routing(
                 f"Confidence ({actual_conf}) is below threshold ({threshold:.2f})."
             )
 
+        if (
+            field_name == "date"
+            and raw_field.get("matched_label") == "year_of_birth"
+            and rule_res.validation_status == "valid"
+        ):
+            requires_review = True
+            field_errors.append(
+                "Partial date (Year of Birth only); human verification required."
+            )
+
         if requires_review:
             fields_requiring_review.append(field_name)
 
