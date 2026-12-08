@@ -62,7 +62,19 @@ def compute_blur_score(gray_image: np.ndarray) -> float:
 
 def estimate_skew_angle(gray_image: np.ndarray) -> float:
     """Estimate document tilt angle in degrees using foreground text contours."""
-    inverted = cv2.bitwise_not(gray_image)
+    h, w = gray_image.shape[:2]
+    max_dim = max(h, w)
+    if max_dim > 800:
+        scale = 800.0 / float(max_dim)
+        sample_gray = cv2.resize(
+            gray_image,
+            (max(1, int(round(w * scale))), max(1, int(round(h * scale)))),
+            interpolation=cv2.INTER_AREA,
+        )
+    else:
+        sample_gray = gray_image
+
+    inverted = cv2.bitwise_not(sample_gray)
     _, thresh = cv2.threshold(
         inverted, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU
     )

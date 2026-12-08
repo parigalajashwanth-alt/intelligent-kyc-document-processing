@@ -431,6 +431,7 @@ def create_app(
         tags=["System"],
         summary="Public health check for backend, database, and OCR engine",
     )
+    @application.head("/health", include_in_schema=False)
     def health_check(conn: sqlite3.Connection = Depends(get_db)) -> HealthResponse:
         conn.execute("SELECT 1").fetchone()
         tesseract_ok = False
@@ -553,6 +554,8 @@ def create_app(
             ) from exc
 
         extraction_result = extract_document_info(ocr_result)
+        for p in ocr_result.pages:
+            p.preview_image = None
         validation_result = validate_and_route_document(
             extraction_result=extraction_result,
             confidence_threshold=threshold,
@@ -912,6 +915,8 @@ def create_app(
             ) from exc
 
         extraction_result = extract_document_info(ocr_result)
+        for p in ocr_result.pages:
+            p.preview_image = None
         validation_result = validate_and_route_document(
             extraction_result=extraction_result,
             confidence_threshold=threshold,
@@ -1229,7 +1234,7 @@ def create_app(
             name="web-assets",
         )
 
-        @application.get("/", include_in_schema=False)
+        @application.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
         @application.get("/demo", include_in_schema=False)
         @application.get("/customer", include_in_schema=False)
         @application.get("/reviewer", include_in_schema=False)
