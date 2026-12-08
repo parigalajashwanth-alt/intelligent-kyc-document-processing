@@ -20,3 +20,7 @@ pandas==3.1.2
 pyarrow==26.0.1
 requests==2.34.2
 streamlit==1.68.0
+
+# Phase 9: Presentation generation (docs/generate_submission_assets.py)
+lxml==6.2.1
+python-pptx==1.0.2

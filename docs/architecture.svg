@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" font-family="Arial, sans-serif">
+  <rect width="1200" height="420" fill="#F4F6F9"/>
+  <rect width="1200" height="56" fill="#0F294A"/>
+  <text x="24" y="36" fill="#FFFFFF" font-size="20" font-weight="bold">Intelligent KYC Document Processing — Architecture Flow</text>
+  <g fill="#FFFFFF" stroke="#0F294A" stroke-width="2">
+    <rect x="24" y="95" width="190" height="90" rx="8"/>
+    <rect x="260" y="95" width="190" height="90" rx="8"/>
+    <rect x="496" y="95" width="210" height="90" rx="8"/>
+    <rect x="752" y="95" width="210" height="90" rx="8"/>
+    <rect x="1008" y="95" width="168" height="90" rx="8"/>
+    <rect x="260" y="250" width="210" height="95" rx="8"/>
+    <rect x="530" y="250" width="210" height="95" rx="8"/>
+    <rect x="800" y="250" width="210" height="95" rx="8"/>
+  </g>
+  <g fill="#16243B" font-size="13" font-weight="bold">
+    <text x="40" y="132">1. Streamlit Dashboard</text><text x="40" y="154" font-weight="normal">Upload + Preview + Review</text>
+    <text x="276" y="132">2. FastAPI Gateway</text><text x="276" y="154" font-weight="normal">HTTP + File Magic-Byte Check</text>
+    <text x="512" y="132">3. OpenCV + Tesseract 5.5.5</text><text x="512" y="154" font-weight="normal">Deskew, Blur, Words + BBoxes</text>
+    <text x="768" y="132">4. Classify &amp; Extract</text><text x="768" y="154" font-weight="normal">Form/Receipt/ID/Letter + Fields</text>
+    <text x="1022" y="132">5. Validate</text><text x="1022" y="154" font-weight="normal">Rules + 0.75 Conf.</text>
+    <text x="276" y="288">8. Human Review UI</text><text x="276" y="310" font-weight="normal">Approve / Correct / Reject</text>
+    <text x="546" y="288">7. SQLite (WAL) + Triggers</text><text x="546" y="310" font-weight="normal">Masked Fields + Audit Trail</text>
+    <text x="816" y="288">6. ID Masking &amp; Audit</text><text x="816" y="310" font-weight="normal">******4829 + No Raw IDs</text>
+  </g>
+  <g stroke="#2563EB" stroke-width="2.5">
+    <line x1="214" y1="140" x2="260" y2="140"/>
+    <line x1="450" y1="140" x2="496" y2="140"/>
+    <line x1="706" y1="140" x2="752" y2="140"/>
+    <line x1="962" y1="140" x2="1008" y2="140"/>
+    <line x1="1092" y1="185" x2="905" y2="250"/>
+    <line x1="800" y1="297" x2="740" y2="297"/>
+    <line x1="530" y1="297" x2="470" y2="297"/>
+    <line x1="355" y1="250" x2="355" y2="185"/>
+  </g>
+</svg>

@@ -1,0 +1,36 @@
+flowchart LR
+    subgraph Client["Presentation Tier (Browser & Session Memory)"]
+        U["User / Demo Reviewer"]
+        ST["Streamlit BFSI Dashboard\napp/dashboard.py & app/review.py\n(Session-only Preview + BBoxes)"]
+        AC["HTTP Client\napp/api_client.py"]
+        U --> ST --> AC
+    end
+
+    subgraph API["Backend API Tier (FastAPI)"]
+        FA["FastAPI Service\napp/main.py\n/process, /documents, /review-queue,\n/documents/{id}/review, /metrics, /audit-logs"]
+    end
+
+    subgraph Pipeline["Document Processing Pipeline (src/)"]
+        FV["File Security & Magic-Byte Check\nsrc/security/file_validator.py"]
+        PP["OpenCV Preprocessing\nsrc/ocr_engine/preprocessing.py\n(Blur Check, Deskew, Scale, CLAHE)"]
+        OCR["Tesseract 5.5.5 OCR & PDF Raster\nsrc/ocr_engine/ocr.py\n(Words, BBoxes, Real Confidences)"]
+        CLS["Rule-Based Classifier\nsrc/extraction/classifier.py\n(Form, Receipt, ID Card, Letter)"]
+        EXT["Field Extractor\nsrc/extraction/field_extractor.py\n(Name, Date, ID, Address)"]
+        VAL["Validation & Confidence Router\nsrc/validation/rules.py & confidence.py\n(auto_approved / manual_review / rejected)"]
+        FV --> PP --> OCR --> CLS --> EXT --> VAL
+    end
+
+    subgraph Data["Security & Persistence Tier (SQLite)"]
+        MSK["ID Masking & Log Filter\nsrc/security/masking.py"]
+        AUD["Append-Only Audit Trail\nsrc/security/audit.py"]
+        DB["SQLite Database\nsrc/database/db.py\n(documents, extracted_fields, audit_logs\nwith immutability triggers)"]
+        MSK --> DB
+        AUD --> DB
+    end
+
+    AC -- "HTTP JSON / Multipart" --> FA
+    FA --> FV
+    VAL -- "Masked Fields Only" --> MSK
+    VAL -- "Processing Event" --> AUD
+    FA -- "Review Decision (POST /review)" --> DB
+    FA -- "Masked JSON, Metrics & Audit Logs" --> AC

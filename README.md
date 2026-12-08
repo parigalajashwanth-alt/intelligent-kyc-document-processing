@@ -57,13 +57,29 @@ brew install tesseract
 brew install tesseract-lang
 ```
 
-### 2. Python Virtual Environment
+### 2. Python Virtual Environment & Dependencies
 ```bash
 cd /Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing
+python3 -m venv .venv
 source .venv/bin/activate
+pip install -r requirements.txt
 ```
 
-*(Dependencies will be installed and pinned in `requirements.txt` starting in Phase 2.)*
+---
+
+## System Architecture & Technology Stack
+
+![System Architecture](docs/architecture.png)
+
+*(Editable architecture sources: [docs/architecture.mmd](docs/architecture.mmd) and [docs/architecture.svg](docs/architecture.svg))*
+
+| Layer | Technology | Purpose |
+| :--- | :--- | :--- |
+| **Frontend Dashboard** | Streamlit (`1.68.0`), Pandas (`3.1.2`) | BFSI KPIs, upload preview, BBox highlighting, review queue, audit history |
+| **Backend API** | FastAPI (`0.165.2`), Pydantic (`2.14.4`), Uvicorn (`0.56.0`) | Typed REST endpoints, OpenAPI/Swagger UI (`/docs`) |
+| **Image & PDF Processing** | OpenCV (`5.1.0.95`), Pillow (`13.0.0`), pypdfium2 (`5.15.2`) | Blur detection, deskewing, scaling, CLAHE contrast enhancement, PDF rendering |
+| **OCR Engine** | Tesseract OCR (`5.5.5`), pytesseract (`0.3.13`) | Real word extraction, bounding boxes, and word-level confidence scores |
+| **Storage & Security** | SQLite (WAL + triggers) | Masked records, parameterized SQL, magic-byte validation, immutable audit logs |
 
 ---
 
@@ -76,8 +92,8 @@ source .venv/bin/activate
 - [x] **Phase 5:** SQLite database, ID masking & audit trail
 - [x] **Phase 6:** FastAPI backend API
 - [x] **Phase 7:** Streamlit BFSI dashboard & human review queue
-- [ ] **Phase 8:** End-to-end integration, synthetic data & automated tests
-- [ ] **Phase 9:** Architecture diagram, test report & final demo guide
+- [x] **Phase 8:** End-to-end integration, synthetic data & automated tests
+- [x] **Phase 9:** Architecture diagram, presentation deck & final demo guide
 
 ---
 
@@ -271,3 +287,54 @@ Open `http://localhost:8501` in your browser to access:
 - **Upload & Process:** Upload `JPG`/`JPEG`/`PNG`/`PDF` or test included synthetic samples, view annotated OCR bounding boxes, and inspect masked extracted fields.
 - **Human Review Queue:** Inspect flagged documents, preview highlighted bounding boxes, and submit `approved`, `corrected`, or `rejected` decisions to FastAPI.
 - **Audit History:** View immutable, masked audit events from `/audit-logs`.
+
+---
+
+## Phase 8: Benchmarking, Security Audit & Deployment Readiness
+
+### Measured Benchmark Results (16-Document / 17-Page Synthetic Suite, Apple M2 CPU)
+See the full report in [docs/test_report.md](docs/test_report.md).
+
+- **Classification Accuracy (separate from Field F1):** `100.0%` (`16/16`)
+- **Field-Level Precision / Recall / F1 (Proposed System):** `0.9815` / `0.9636` / **`0.9725`**
+- **Straight-Through Processing (STP) on Valid Complete Docs:** **`91.67%`** (`11/12`, up from `83.33%` baseline without advanced OpenCV preprocessing)
+- **Measured CPU Latency & Throughput:** **`0.1665 s/page`** average (`0.2036 s` max), **`304.66 pages/min`** (target `< 3.0 s/page` met; Tesseract OCR is ~89% of CPU time)
+- **External Datasets (FUNSD / SROIE):** **Pending** (not bundled due to external licences)
+
+### Re-generate Synthetic Data & Run Benchmark
+```bash
+cd /Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing
+source .venv/bin/activate
+python -m datasets.generate_synthetic_data
+python -m datasets.benchmark
+pytest -v
+```
+
+### Security Audit & Deployment Readiness
+- See [docs/deployment_and_security.md](docs/deployment_and_security.md) for verified security controls (ID masking, log scrubbing, magic-byte validation, parameterized SQL, append-only SQLite audit triggers, WAL mode) and mandatory production requirements before public deployment (OAuth2/JWT reviewer auth, TLS, persistent storage / PostgreSQL, database encryption at rest).
+
+---
+
+## Phase 9: Hackathon Submission Assets, Screenshots & Future Scope
+
+### Submission Artifacts (`docs/`)
+- **System Architecture Diagram:** [docs/architecture.png](docs/architecture.png) (editable sources: [docs/architecture.mmd](docs/architecture.mmd), [docs/architecture.svg](docs/architecture.svg))
+- **Hackathon Presentation (10 Slides):** [docs/presentation.pptx](docs/presentation.pptx) and [docs/presentation.pdf](docs/presentation.pdf)
+- **Live Demo Walkthrough:** [docs/demo_guide.md](docs/demo_guide.md)
+- **Benchmark & Test Report:** [docs/test_report.md](docs/test_report.md)
+- **Security & Deployment Readiness:** [docs/deployment_and_security.md](docs/deployment_and_security.md)
+
+### Dashboard Screenshots (Capture After Running Locally)
+> *Note: Capture live screenshots while running `uvicorn` + `streamlit` locally using synthetic documents only:*
+- `[Placeholder: Overview & Metrics KPI Dashboard — http://localhost:8501]`
+- `[Placeholder: Document Upload & Bounding-Box Preview — Upload & Process]`
+- `[Placeholder: Human Review Queue & Field Correction — Human Review Queue]`
+- `[Placeholder: Immutable Masked Audit History — Audit History]`
+
+### Limitations & Future Scope
+- **Current Limitations:** Benchmarks use 16 synthetic printed documents (17 pages); real-world camera glare, shadows, handwriting, and complex multi-column forms are untested (`FUNSD` and `SROIE` remain **Pending**). Local demo uses SQLite without reviewer authentication or database encryption at rest.
+- **Future Scope:** Evaluate against locally downloaded FUNSD/SROIE subsets, add a lightweight transformer fallback (`LayoutLM` / `Donut`) for unlabeled layouts, enable Telugu (`tel`) Tesseract language pack (`brew install tesseract-lang`), and add OAuth2/JWT + PostgreSQL for multi-user deployment.
+
+### GitHub Repository
+- **Repository URL:** https://github.com/parigalajashwanth-alt/intelligent-kyc-document-processing
+- **Default Branch:** `main`

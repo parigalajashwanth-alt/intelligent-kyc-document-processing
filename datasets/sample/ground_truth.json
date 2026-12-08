@@ -1,6 +1,9 @@
 {
   "sample_form.png": {
     "document_type": "form",
+    "expected_status": "auto_approved",
+    "quality_tag": "clean",
+    "page_count": 1,
     "fields": {
       "name": "Aarav Sharma",
       "date": "2026-12-08",
@@ -10,6 +13,9 @@
   },
   "sample_receipt.png": {
     "document_type": "receipt",
+    "expected_status": "auto_approved",
+    "quality_tag": "clean",
+    "page_count": 1,
     "fields": {
       "name": "Meera Nair",
       "date": "15-08-2025",
@@ -19,6 +25,9 @@
   },
   "sample_id_card.png": {
     "document_type": "id_card",
+    "expected_status": "auto_approved",
+    "quality_tag": "clean",
+    "page_count": 1,
     "fields": {
       "name": "Kiran Rao",
       "date": "14/05/1992",
@@ -28,11 +37,158 @@
   },
   "sample_letter.png": {
     "document_type": "letter",
+    "expected_status": "auto_approved",
+    "quality_tag": "clean",
+    "page_count": 1,
     "fields": {
       "name": "Rohan Verma",
       "date": "08 Dec 2026",
       "id_number": "KYC-778210",
       "address": "109 Cedar Avenue, Hyderabad 500081"
+    }
+  },
+  "form_varied_labels.jpg": {
+    "document_type": "form",
+    "expected_status": "auto_approved",
+    "quality_tag": "jpeg_varied_labels",
+    "page_count": 1,
+    "fields": {
+      "name": "Divya Krishnan",
+      "date": "22-03-1991",
+      "id_number": "DEMO-441920",
+      "address": "55 Harbour View Lane, Kochi 682001"
+    }
+  },
+  "form_skewed.png": {
+    "document_type": "form",
+    "expected_status": "auto_approved",
+    "quality_tag": "skewed",
+    "page_count": 1,
+    "fields": {
+      "name": "Siddharth Menon",
+      "date": "2026-11-19",
+      "id_number": "KYC-663210",
+      "address": "88 Temple Street, Mysuru 570001"
+    }
+  },
+  "form_missing_id.png": {
+    "document_type": "form",
+    "expected_status": "manual_review",
+    "quality_tag": "missing_fields",
+    "page_count": 1,
+    "fields": {
+      "name": "Anjali Deshmukh",
+      "date": "2026-12-01",
+      "id_number": null,
+      "address": "14 Station Road, Nagpur 440001"
+    }
+  },
+  "form_multipage.pdf": {
+    "document_type": "form",
+    "expected_status": "auto_approved",
+    "quality_tag": "multipage_pdf",
+    "page_count": 2,
+    "fields": {
+      "name": "Vikramaditya Joshi",
+      "date": "2026-12-05",
+      "id_number": "KYC-884120",
+      "address": "27 Banyan Avenue, Jaipur 302001"
+    }
+  },
+  "receipt_no_name.jpg": {
+    "document_type": "receipt",
+    "expected_status": "auto_approved",
+    "quality_tag": "jpeg_optional_missing",
+    "page_count": 1,
+    "fields": {
+      "name": null,
+      "date": "12/10/2025",
+      "id_number": null,
+      "address": "301 Market Road, Surat 395003"
+    }
+  },
+  "receipt_low_contrast.png": {
+    "document_type": "receipt",
+    "expected_status": "auto_approved",
+    "quality_tag": "low_contrast",
+    "page_count": 1,
+    "fields": {
+      "name": "Tarun Bhatia",
+      "date": "19-09-2025",
+      "id_number": null,
+      "address": "62 College Road, Nashik 422005"
+    }
+  },
+  "receipt_missing_date.png": {
+    "document_type": "receipt",
+    "expected_status": "manual_review",
+    "quality_tag": "missing_fields",
+    "page_count": 1,
+    "fields": {
+      "name": "Pooja Kulkarni",
+      "date": null,
+      "id_number": null,
+      "address": "11 River Road, Vadodara 390001"
+    }
+  },
+  "id_card_compact.jpg": {
+    "document_type": "id_card",
+    "expected_status": "auto_approved",
+    "quality_tag": "compact_jpeg",
+    "page_count": 1,
+    "fields": {
+      "name": "Nisha Kapoor",
+      "date": "09/07/1996",
+      "id_number": "DEMO-319044",
+      "address": null
+    }
+  },
+  "id_card_skewed_blur.png": {
+    "document_type": "id_card",
+    "expected_status": "auto_approved",
+    "quality_tag": "skewed_blurry",
+    "page_count": 1,
+    "fields": {
+      "name": "Arjun Malhotra",
+      "date": "18-02-1990",
+      "id_number": "KYC-910244",
+      "address": "21 Hilltop Colony, Shimla 171001"
+    }
+  },
+  "id_card_invalid_id.png": {
+    "document_type": "id_card",
+    "expected_status": "manual_review",
+    "quality_tag": "invalid_id",
+    "page_count": 1,
+    "fields": {
+      "name": "Deepa Iyer",
+      "date": "11/11/1993",
+      "id_number": "99-BAD",
+      "address": "40 Beach Road, Chennai 600001"
+    }
+  },
+  "letter_signature_fallback.png": {
+    "document_type": "letter",
+    "expected_status": "auto_approved",
+    "quality_tag": "signature_fallback",
+    "page_count": 1,
+    "fields": {
+      "name": "Sneha Kulkarni",
+      "date": "10 Nov 2026",
+      "id_number": "KYC-225588",
+      "address": "77 Elm Street, Lucknow 226001"
+    }
+  },
+  "letter_missing_address.pdf": {
+    "document_type": "letter",
+    "expected_status": "manual_review",
+    "quality_tag": "pdf_missing_fields",
+    "page_count": 1,
+    "fields": {
+      "name": "Karthik Reddy",
+      "date": "04 Dec 2026",
+      "id_number": "DEMO-607080",
+      "address": null
     }
   }
 }
