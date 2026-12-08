@@ -1,20 +1,126 @@
-# Intelligent KYC Document Processing (BFSI)
+# VeriFlow KYC — Intelligent BFSI Document Processing
 
-An automated, beginner-friendly **Know Your Customer (KYC)** document processing demo built for Banking, Financial Services, and Insurance (BFSI).
+An automated, privacy-first **Know Your Customer (KYC)** document processing prototype built for Banking, Financial Services, and Insurance (BFSI) workflows. Powered by OpenCV, Tesseract OCR (`eng` + `tel`), explainable rule-based extraction and validation, pixel-level ID/VID redaction, PBKDF2 authentication with RBAC, and a unified three-portal FastAPI web application deployed at https://intelligent-kyc-platform.onrender.com.
 
-> **Important Disclaimer**
-> This is a **hackathon / educational demonstration system** using synthetic documents only. It does **not** perform official government identity verification or real banking KYC compliance checks.
+> **Disclaimer (Synthetic & Educational Prototype)**
+> This system processes **synthetic and fictional documents only**. It does **not** perform official Aadhaar verification, UIDAI integration, government identity checks, or certified banking KYC compliance.
 
 ---
 
-## What This Project Does
+## Key Capabilities
 
-1. **Upload Documents:** Accepts `JPG`, `JPEG`, `PNG`, and `PDF` files with file-type and file-size validation.
-2. **Preprocess & OCR:** Cleans scanned/photographed images with OpenCV (grayscale, thresholding, optional deskew & blur checks) and extracts text, bounding boxes, and real word-level confidence scores via Tesseract OCR.
-3. **Classify Documents:** Categorizes each document into `Form`, `Receipt`, `ID-style card`, or `Letter` with a confidence score.
-4. **Extract Structured Fields:** Extracts `Full name`, `Date`, `ID number`, and `Address` into structured JSON with bounding boxes and confidence scores.
-5. **Validate & Route:** Runs configurable demo validation rules and sends low-confidence or invalid fields to a **Human Review Queue**.
-6. **Human-in-the-Loop & Audit Trail:** Highlights OCR bounding boxes on the document, masks sensitive IDs in UI and logs, lets reviewers approve/correct/reject fields, and records every change in SQLite.
+1. **Three-Portal Architecture (`app/web/` served by FastAPI):**
+   - **Public Demo (`/` and `/demo`):** Strictly isolated sandbox using allow-listed synthetic samples with client-side + server-side pixel redaction; runs are never written to user or reviewer databases.
+   - **Customer Portal (`/customer`):** Authenticated customer document upload (`JPG`, `JPEG`, `PNG`, `PDF`), client-side bounding-box & pixel-redacted preview, masked field inspection, and server-scoped personal submission history.
+   - **Reviewer & Admin Portal (`/reviewer` and `/admin`):** Operations KPI dashboard, human-in-the-loop review queue, immutable masked audit history, and Admin-only account management.
+2. **Authentication, RBAC & Data Isolation:** PBKDF2-HMAC-SHA256 (`310,000` iterations) password hashing, HMAC-SHA256 signed bearer tokens with TTL and `/auth/logout` revocation, three distinct roles (`customer`, `reviewer`, `admin`), hardcoded `customer`-only self-registration, and server-enforced customer data isolation (`403` on cross-owner access).
+3. **English + Telugu OCR & Bilingual Extraction:** Supports `eng`, `tel`, and `eng+tel` Tesseract OCR (installed in Docker via `tesseract-ocr-eng` and `tesseract-ocr-tel`) with safe fallback to `eng` and automatic `manual_review` routing when `tel` is unavailable locally.
+4. **Aadhaar-Style Synthetic Card & Standard KYC Processing:** Classifies documents into `form`, `receipt`, `id_card`, `letter`, or `unknown`, and extracts canonical `name`, `date` (including `DOB` and partial `Year of Birth` / `YOB`), `id_number` (12-digit grouped synthetic IDs, 16-digit VIDs, and prefixed demo IDs), and `address` (including `C/O`, `S/O`, `D/O`, `W/O` multi-line layouts and bilingual `English / Telugu:` labels) with real Tesseract confidence scores and `[x1, y1, x2, y2]` bounding boxes.
+5. **Defense-in-Depth Masking & Pixel Redaction:** Masks IDs and VIDs across UI tables, HTML5 Canvas and Pillow preview pixels, API JSON responses, validation error messages, Python logs, and SQLite audit history triggers.
+6. **Human-in-the-Loop & Immutable Audit Trail:** Routes uncertain, missing, ambiguous, partial-date (`YOB`), or policy-failing fields to `manual_review`; lets reviewers approve, correct, or reject fields (`approved`/`corrected`/`rejected`) with append-only SQLite audit logging.
+
+---
+
+## Live Deployment & Repository
+
+- **Public Demo Portal:** https://intelligent-kyc-platform.onrender.com/
+- **Customer Portal:** https://intelligent-kyc-platform.onrender.com/customer
+- **Reviewer & Admin Portal:** https://intelligent-kyc-platform.onrender.com/reviewer
+- **API Health Check:** https://intelligent-kyc-platform.onrender.com/health
+- **GitHub Repository (`main`):** https://github.com/parigalajashwanth-alt/intelligent-kyc-document-processing
+- **Deployment Target:** Render Free Tier (`render.yaml` with `plan: free`, non-root Docker container with English + Telugu Tesseract)
+
+---
+
+## Three-Portal Architecture
+
+```text
+                        ┌─────────────────────────────────────────┐
+                        │   FastAPI Unified Server (app/main.py)  │
+                        │  Serves UI (app/web/) + REST API + Auth │
+                        └──────┬───────────────┬────────────┬─────┘
+                               │               │            │
+             ┌─────────────────▼──┐   ┌────────▼────────┐  ┌▼──────────────────────┐
+             │ Public Demo (/)    │   │ Customer Portal │  │ Reviewer & Admin      │
+             │ • Allow-listed     │   │ (/customer)     │  │ (/reviewer, /admin)   │
+             │   samples only     │   │ • Upload files  │  │ • Operations KPIs     │
+             │ • Server-redacted  │   │ • Canvas redac- │  │ • Review Queue        │
+             │   PNG preview      │   │   ted preview   │  │ • Immutable Audit Log │
+             │ • Never persisted  │   │ • Owner-scoped  │  │ • Admin User Mgmt     │
+             └────────────────────┘   │   history (403  │  └──────────┬────────────┘
+                                      │   isolation)    │             │
+                                      └────────┬────────┘             │
+                                               ▼                      ▼
+                                      ┌──────────────────────────────────┐
+                                      │ OpenCV + Tesseract (eng / tel)   │
+                                      │ Classifier + Field Extractor     │
+                                      │ Confidence Router + ID Masking   │
+                                      └────────────────┬─────────────────┘
+                                                       ▼
+                                      ┌──────────────────────────────────┐
+                                      │ SQLite (WAL + Immutable Audit    │
+                                      │ Triggers, Masked Fields Only)    │
+                                      └──────────────────────────────────┘
+```
+
+*(Editable architecture diagram sources from earlier build documentation remain available at [docs/architecture.png](docs/architecture.png), [docs/architecture.mmd](docs/architecture.mmd), and [docs/architecture.svg](docs/architecture.svg). An optional secondary Streamlit dashboard is also included in `app/dashboard.py` and communicates solely over HTTP via `app/api_client.py`.)*
+
+---
+
+## Technology Stack
+
+| Layer | Technology | Role |
+| :--- | :--- | :--- |
+| **Web Frontend** | HTML5, CSS3, Vanilla JS, Canvas (`app/web/`) | Three-portal UI (`/`, `/customer`, `/reviewer`) and pixel-redacted bbox previews |
+| **Optional Alt UI** | Streamlit (`1.68.0`), Pandas (`3.1.2`), Altair (`6.4.0`) | Optional local operator dashboard over REST (`app/dashboard.py`, `app/review.py`) |
+| **Backend API** | FastAPI (`0.165.2`), Pydantic (`2.14.4`), Uvicorn (`0.56.0`) | Typed REST endpoints, PBKDF2/HMAC auth middleware, rate limiting, Swagger (`/docs` in dev) |
+| **Image & PDF Pipeline** | OpenCV (`5.1.0.95`), Pillow (`13.0.0`), pypdfium2 (`5.15.2`) | Blur detection, deskewing, scaling, CLAHE contrast enhancement, PDF rasterization, Pillow redaction |
+| **OCR Engine** | Tesseract OCR (`tesseract-ocr-eng`, `tesseract-ocr-tel`), pytesseract (`0.3.13`) | Bilingual English/Telugu word extraction, bounding boxes, and word-level confidences |
+| **Storage & Security** | SQLite (WAL + `BEFORE UPDATE/DELETE` triggers), PBKDF2-HMAC-SHA256 | Parameterized SQL, masked persistence, immutable audit logs, magic-byte file checks |
+
+---
+
+## Security, Privacy & Authentication Controls
+
+### Authentication & Role-Based Access Control (`src/security/auth.py`, `app/main.py`)
+- **Password Hashing:** All environment-configured and database-managed accounts use `pbkdf2_sha256` with `310,000` iterations, random 16-byte salts, and constant-time digest verification (`hmac.compare_digest`). Interactive hash generation (`python -m src.security.auth`) uses `getpass` so passwords are not echoed or committed.
+- **Session Tokens & Revocation:** `POST /auth/login` issues HMAC-SHA256 signed bearer tokens (`SESSION_SECRET_KEY`, configurable `SESSION_TTL_MINUTES` defaulting to `60`). `POST /auth/logout` revokes the token's unique `jti` immediately, causing subsequent requests with that token to return `401`.
+- **Roles & Access Control (RBAC):**
+  - `customer`: Can process documents (`POST /process`) and view only their own records/metrics (`GET /documents`, `GET /documents/{document_id}`, `GET /customer/metrics`). Cross-customer access returns `403`, and reviewer/admin routes return `403`.
+  - `reviewer`: Accesses `GET /review-queue`, `POST /documents/{document_id}/review`, `GET /metrics`, and `GET /audit-logs`; blocked (`403`) from `/admin/*` endpoints.
+  - `admin`: Full reviewer permissions plus `GET /admin/analytics` and `GET/POST/PATCH /admin/users` (account responses never expose PBKDF2 password hashes).
+- **Customer-Only Self-Registration:** `POST /auth/register` strictly assigns `role="customer"`, rejecting attempts to self-register as `reviewer` or `admin`.
+
+### Privacy, Masking & Pixel-Level Redaction (`src/security/masking.py`, `app/review.py`, `app/web/app.js`)
+- **Identifier Masking Everywhere:** Masks 12-digit Aadhaar-style IDs (`**** **** 7890`), 16-digit VIDs (`**** **** **** 4400`), and prefixed demo IDs (`******4829`) across API JSON payloads, non-ID field leakage checks, reviewer correction error messages (`HTTP 400`), Python log filters (`SensitiveDataFilter`), and SQLite records (`sanitize_fields_for_persistence`). Masking is idempotent so audit log transitions preserve formatting cleanly.
+- **Pixel-Level Preview Redaction:**
+  - **Public Demo previews:** `GET /public/samples/{sample_name}/preview` detects `sensitive_bboxes` server-side via `find_sensitive_ocr_bboxes()` and paints opaque dark redaction bars (`redact_sensitive_regions()`) before serving PNG bytes, then clears in-memory preview arrays.
+  - **Browser Canvas previews (`drawBboxOverlay`):** Public Demo, Customer Upload, Reviewer Upload, and Reviewer Inspection views draw opaque `#0f172a` redaction boxes with masked labels over every detected 12-digit ID, 16-digit VID, and demo ID region before rendering field bounding boxes.
+  - **No Permanent Image Storage:** Uploaded document images remain in browser session memory only and are never written permanently to SQLite or disk (`safe_temp_file` cleans temporary processing buffers even on error).
+- **Input, SQL & Audit Hardening:** Magic-byte verification (`JPEG`, `PNG`, `PDF`), file-size cap (`MAX_FILE_SIZE_MB`, default `5 MB`), path-traversal protection (`validate_safe_path`), parameterized SQL queries, IP-based login/public rate limiting (`src/security/rate_limit.py`), sanitized production `500` error responses, and SQLite triggers (`trg_audit_logs_no_update`, `trg_audit_logs_no_delete`) preventing modification or deletion of audit history.
+
+---
+
+## Document Pipeline: Telugu OCR, Aadhaar-Style Extraction & Human Review
+
+### 1. Preprocessing & Multilingual OCR (`src/ocr_engine/`)
+- Validates magic bytes and renders multi-page PDFs (up to `MAX_PAGES`) or images via OpenCV / `pypdfium2`.
+- Performs Laplacian blur scoring, perspective/skew correction, upscaling, and optional CLAHE contrast enhancement.
+- Calls `resolve_ocr_languages_with_status()` to check installed Tesseract packs: when `tel` or `eng+tel` is requested in an environment without `tesseract-ocr-tel`, it safely falls back to `eng`, sets `language_fallback_used=True`, and flags the document for `manual_review`. Both local tests and the deployed Docker container verify bilingual `eng+tel` execution when `tel` is present.
+
+### 2. Classification & Aadhaar-Style Field Extraction (`src/extraction/`)
+- **Rule-Based Classifier (`classifier.py`):** Scores `form`, `receipt`, `id_card`, `letter`, and `unknown` using transparent weighted rules. For Aadhaar-style cards, combines English/Telugu keyword rules (`aadhaar`/`uidai`, `vid`/`virtual id`, `year of birth`/`yob`, `male`/`female`/`transgender`, `government of`, Telugu cues `ఆధార్`, `విఐడి`, `పుట్టిన సంవత్సరం`, `పురుషుడు`, `స్త్రీ`, `భారత ప్రభుత్వం`) with 12/16-digit grouped ID layout cues (`_has_grouped_id_pattern`).
+- **Bilingual & Layout-Aware Extractor (`field_extractor.py`):**
+  - Recognizes bilingual slash labels (`పేరు / Name:`, `పుట్టిన తేదీ / DOB:`, `పుట్టిన సంవత్సరం / Year of Birth:`, `ఆధార్ సంఖ్య / UID:`, `చిరునామా / Address:`).
+  - Handles unlabeled Aadhaar-style ID-card layouts (person name directly above `DOB`/`YOB`, after `To`, or above `C/O`/`S/O`/`D/O`/`W/O`).
+  - Extracts canonical `name`, `date` (full dates plus partial `Year of Birth` / `YOB`), `id_number` (prefixed demo IDs, grouped 12-digit IDs, and 16-digit VIDs while ignoring enrolment/receipt/invoice/phone numbers), and multi-line `address` (up to 5 lines stopping cleanly before ID/VID numbers).
+  - Preserves exact OCR word confidence and `[x1, y1, x2, y2]` bounding box coordinates for every field, plus `sensitive_bboxes` for every ID/VID token on the page.
+
+### 3. Validation, Manual-Review Routing & Audit Workflow (`src/validation/`, `src/security/audit.py`)
+- Enforces category-specific mandatory fields (`form`: 4 fields; `id_card`: `name`, `date`, `id_number`; `receipt`: `date`, `address`; `letter`: `name`, `date`, `address`).
+- Validates calendar dates, future DOB constraints, partial `year_of_birth` bounds, address length/word count, cross-field duplication, and configurable `DEMO_ID_REGEX` / synthetic 12- and 16-digit formats (rejecting repeated single-digit placeholders like `0000 0000 0000`).
+- Routes to `manual_review` whenever any required field is below `CONFIDENCE_THRESHOLD` (`0.75`), missing, ambiguous, invalid, `language_fallback_used=True`, or partial date (`Year of Birth` only). *(Note: When `DEMO_ID_REGEX` is set to `^[A-Z]{2,5}-?[0-9]{4,10}$` in deployment env vars, synthetic 12-digit IDs are extracted with masked values and safely routed to `manual_review` for human confirmation.)*
+- Reviewers inspect flagged fields and bounding boxes, submit `approved`, `corrected`, or `rejected` decisions (`POST /documents/{document_id}/review`), and generate immutable masked `REVIEW_APPROVED` / `REVIEW_CORRECTED` / `REVIEW_REJECTED` audit records.
 
 ---
 
@@ -22,341 +128,147 @@ An automated, beginner-friendly **Know Your Customer (KYC)** document processing
 
 ```text
 intelligent-kyc-processing/
-├── README.md                  # Setup, architecture, and run guide
-├── requirements.txt           # Pinned Python dependencies (added as tested)
-├── .gitignore                 # Ignores venv, DB files, uploads, external datasets
-├── .env.example               # Example environment configuration
+├── README.md                           # Architecture, capabilities, benchmarks & run guide
+├── Dockerfile                          # Non-root Python 3.13 container + tesseract-ocr (eng + tel)
+├── render.yaml                         # Render Free-tier blueprint (ephemeral /tmp SQLite)
+├── requirements.txt                    # Pinned Python dependencies
+├── .env.example                        # Safe environment template (no secrets or hashes)
+├── app/
+│   ├── main.py                         # FastAPI routes, RBAC/isolation enforcement, static UI hosting
+│   ├── schemas.py                      # Pydantic request/response schemas + SensitiveRegionSchema
+│   ├── review.py                       # Server-side Pillow pixel redaction & bbox drawing helpers
+│   ├── api_client.py                   # HTTP client for optional Streamlit UI
+│   ├── dashboard.py                    # Optional secondary Streamlit operator UI
+│   └── web/                            # Unified Three-Portal HTML/CSS/JS Fintech Web UI
 ├── src/
-│   ├── config.py              # App settings loader
-│   ├── ocr_engine/            # OpenCV preprocessing & OCR extraction
-│   ├── extraction/            # Document classifier & field extractor
-│   ├── validation/            # Validation rules & confidence logic
-│   ├── security/              # ID masking & audit logging
-│   └── database/              # SQLite models & database helpers
-├── app/                       # FastAPI backend, unified Fintech Web UI (`app/web/`), & optional Streamlit UI
+│   ├── config.py                       # Environment-based settings & account loader
+│   ├── ocr_engine/                     # OpenCV preprocessing, PDF rasterization & Tesseract OCR
+│   ├── extraction/                     # Rule-based classifier, bilingual extractor & sensitive bbox finder
+│   ├── validation/                     # Mandatory/syntax rules & confidence/YOB manual-review router
+│   ├── security/                       # PBKDF2 auth, token revocation, ID/log masking, file checks, rate limit, audit
+│   └── database/                       # SQLite WAL schema, immutable audit triggers & masked CRUD
 ├── datasets/
-│   ├── sample/                # 16 core fictional synthetic KYC documents + ground_truth.json
-│   ├── extended/              # Separate Telugu/bilingual synthetic evaluation samples
-│   ├── dataset_info.md        # Dataset sources & licences (FUNSD, SROIE, synthetic)
-│   ├── benchmark.py           # Reproducible CPU + F1 + STP benchmark runner
-│   └── generate_synthetic_data.py
-├── notebooks/                 # Exploratory experiments
-├── models/                    # Saved lightweight model artifacts (if used)
-├── tests/                     # 79 automated unit, integration, RBAC, isolation, & E2E tests
-└── docs/                      # Architecture diagram, Postman collection, benchmark JSON/MD, & slides
+│   ├── sample/                         # 16 core fictional synthetic KYC docs (17 pages) + ground_truth.json
+│   ├── extended/                       # Synthetic Telugu & bilingual evaluation docs + ground_truth.json
+│   ├── dataset_info.md                 # Dataset provenance & licence notes (FUNSD, SROIE, synthetic)
+│   ├── benchmark.py                    # Reproducible classification, Field F1, STP & CPU runner
+│   └── generate_synthetic_data.py      # Deterministic fictional KYC sample generator
+├── tests/                              # 82 automated unit, RBAC, isolation, redaction & E2E tests
+└── docs/                               # Benchmark JSON/MD, security guide, Postman collection, slides
 ```
 
 ---
 
-## Local Setup (macOS Apple Silicon)
+## Benchmarks & Test Results (Commit `5e1236d`)
 
-### 1. System Prerequisites (Homebrew)
-Tesseract OCR is required for text extraction (and optional `tesseract-lang` adds Telugu `tel` support):
-
+### Automated Test Suite
 ```bash
-brew install tesseract
-# Optional: install extra language packs including Telugu (tel)
-brew install tesseract-lang
+pytest -v
+```
+- **Latest Verified Result:** **`82 passed`** (0 failed, 0 skipped), covering OCR preprocessing, bilingual English/Telugu classification & extraction, Aadhaar-style synthetic ID/VID recognition, partial YOB manual-review routing, pixel-level redaction verified via re-OCR, log/error/audit masking, RBAC, customer data isolation, and end-to-end API flows.
+
+### Reproducible Synthetic Benchmark (`python -m datasets.benchmark`)
+Measured on the 16-document (17-page) synthetic evaluation suite (`datasets/sample/`) on Apple M2 CPU (full report in [docs/test_report.md](docs/test_report.md) and [docs/benchmark_report.json](docs/benchmark_report.json)):
+
+| Metric | Proposed System | Notes |
+| :--- | :---: | :--- |
+| **Classification Accuracy** | **`100.0%` (`16/16`)** | Evaluated separately from field F1 across `form`, `receipt`, `id_card`, `letter` |
+| **Synthetic Field-Level F1 (Micro)** | **`0.9725`** | Precision `0.9815`, Recall `0.9636` across `name`, `date`, `id_number`, `address` |
+| **STP on Valid Complete Docs** | **`91.67%` (`11/12`)** | Up from `83.33%` baseline without advanced OpenCV preprocessing |
+| **Human Review Rate (All 16 Docs)** | `31.25%` (`5/16`) | Includes 4 intentionally incomplete or invalid test cases |
+| **Local Avg CPU Speed (Apple M2)** | `0.1676 s/page` | `301.28 pages/min` (`0.2077 s` max) |
+| **Telugu Extended Suite (`datasets/extended/`)** | Evaluated | Local macOS without `tel` triggers `eng` fallback + `manual_review`; Docker container with `tesseract-ocr-tel` executes `eng+tel` end-to-end (`auto_approved` on clean bilingual ID card) |
+| **FUNSD / SROIE External Datasets** | **Pending** | External dataset benchmarks are not yet executed (licences prevent bundling) |
+
+---
+
+## API Overview (`app/main.py`)
+
+| Scope / Role | Method & Endpoint | Purpose |
+| :--- | :--- | :--- |
+| **Public** | `GET /health` | Service health, SQLite readiness, and installed Tesseract languages |
+| **Public Demo** | `GET /public/samples`, `GET /public/samples/{sample_name}/preview`, `POST /public/process-sample`, `GET /public/benchmarks` | Allow-listed sample catalog, server-redacted PNG previews, isolated demo OCR, and benchmark metrics |
+| **Auth** | `POST /auth/login`, `POST /auth/register`, `POST /auth/logout`, `GET /auth/me` | PBKDF2 login, `customer`-only registration, immediate token revocation, current user info |
+| **Customer+** | `POST /process`, `GET /documents`, `GET /documents/{document_id}`, `GET /customer/metrics` | Authenticated processing and owner-scoped masked records (`403` across customers) |
+| **Reviewer+** | `GET /review-queue`, `POST /documents/{document_id}/review`, `GET /metrics`, `GET /audit-logs` | Human review queue, field approve/correct/reject decisions, system metrics, immutable audit history |
+| **Admin Only** | `GET /admin/analytics`, `GET /admin/users`, `POST /admin/users`, `PATCH /admin/users/{username}` | Platform analytics and masked user/reviewer management (`403` for non-admin roles) |
+| **Web UI** | `GET /`, `/demo`, `/customer`, `/reviewer`, `/admin` | Unified three-portal web pages (`app/web/`) |
+
+### Quick Local `curl` Verification (Authenticated)
+```bash
+# 1. Public health check & isolated sample run (no auth required)
+curl http://127.0.0.1:8000/health
+curl -X POST http://127.0.0.1:8000/public/process-sample \
+  -H "Content-Type: application/json" \
+  -d '{"sample_name":"sample_id_card.png","languages":"eng"}'
+
+# 2. Authenticate as a customer (using credentials configured in .env) and process a synthetic file
+TOKEN=$(curl -s -X POST http://127.0.0.1:8000/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"customer_demo","password":"<YOUR_CONFIGURED_PASSWORD>"}' \
+  | python3 -c "import sys,json; print(json.load(sys.stdin)['access_token'])")
+
+curl -X POST "http://127.0.0.1:8000/process?languages=eng" \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@datasets/sample/sample_form.png"
 ```
 
-### 2. Python Virtual Environment & Dependencies
+---
+
+## Local Setup & Running
+
+### 1. System Prerequisites
+Install Tesseract OCR (with optional `tesseract-lang` for local Telugu `tel` OCR):
 ```bash
-cd /Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing
+# macOS (Homebrew)
+brew install tesseract
+brew install tesseract-lang   # Optional: adds Telugu (tel) tessdata
+```
+
+### 2. Environment & Dependencies
+```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+cp .env.example .env
 ```
 
----
-
-## System Architecture & Technology Stack
-
-![System Architecture](docs/architecture.png)
-
-*(Editable architecture sources: [docs/architecture.mmd](docs/architecture.mmd) and [docs/architecture.svg](docs/architecture.svg))*
-
-| Layer | Technology | Purpose |
-| :--- | :--- | :--- |
-| **Frontend Dashboard** | Streamlit (`1.68.0`), Pandas (`3.1.2`) | BFSI KPIs, upload preview, BBox highlighting, review queue, audit history |
-| **Backend API** | FastAPI (`0.165.2`), Pydantic (`2.14.4`), Uvicorn (`0.56.0`) | Typed REST endpoints, OpenAPI/Swagger UI (`/docs`) |
-| **Image & PDF Processing** | OpenCV (`5.1.0.95`), Pillow (`13.0.0`), pypdfium2 (`5.15.2`) | Blur detection, deskewing, scaling, CLAHE contrast enhancement, PDF rendering |
-| **OCR Engine** | Tesseract OCR (`5.5.5`), pytesseract (`0.3.13`) | Real word extraction, bounding boxes, and word-level confidence scores |
-| **Storage & Security** | SQLite (WAL + triggers) | Masked records, parameterized SQL, magic-byte validation, immutable audit logs |
-
----
-
-## Build Phases
-
-- [x] **Phase 1:** Environment inspection & project structure
-- [x] **Phase 2:** Image preprocessing & OCR engine
-- [x] **Phase 3:** Document classification & field extraction
-- [x] **Phase 4:** Validation engine & confidence routing
-- [x] **Phase 5:** SQLite database, ID masking & audit trail
-- [x] **Phase 6:** FastAPI backend API
-- [x] **Phase 7:** Streamlit BFSI dashboard & human review queue
-- [x] **Phase 8:** End-to-end integration, synthetic data & automated tests
-- [x] **Phase 9:** Architecture diagram, presentation deck & final demo guide
-
----
-
-## Phase 3: Classification & Field Extraction Approach
-
-### Document Classification (`src/extraction/classifier.py`)
-- Uses an **explainable, rule-based scorer** (not a trained ML model) over Phase 2 OCR text and simple layout cues.
-- Categories: `form`, `receipt`, `id_card` (`ID-style card`), `letter`, and `unknown` (safe fallback when evidence is weak or empty).
-- Combines weighted keyword/phrase rules (e.g., `subtotal`/`tax`/`invoice` for receipts; `application form`/`signature` for forms; `identity card`/`valid thru` for ID cards; `dear`/`sincerely`/`subject:` for letters) with layout signals (decimal price lines, label-value lines, compact card length, paragraph prose).
-- Outputs `document_type`, a transparent `classification_confidence` derived from category dominance and rule saturation, supporting `classification_reasons`, and an `is_ambiguous` flag when two categories score closely.
-
-### Structured Field Extraction (`src/extraction/field_extractor.py`)
-- Extracts `name`, `date`, `id_number`, and `address` directly from Phase 2 `DocumentOCRResult` lines and words.
-- Supports common label variations (e.g., `Full Name`, `Applicant Name`, `Cardholder Name`, `DOB`, `Date of Birth`, `Identity No`, `Demo ID`, `Residential Address`) plus safe fallbacks (letter salutations, standalone dates, multi-line addresses).
-- Explicitly ignores receipt/invoice/bill/order/phone numbers so receipt numbers are never misclassified as identity numbers.
-- Maps each matched value back to its exact OCR words to return real `[x1, y1, x2, y2]` bounding boxes and mean Tesseract word confidence.
-- Marks fields with multiple distinct candidates as `"ambiguous"` (preserving all candidates) and unfound fields as `"missing"`.
-
-### Illustrative JSON Output Schema
-> *Note: The values below illustrate the JSON structure; real runs populate values, bounding boxes, and confidences directly from Tesseract OCR.*
-
-```json
-{
-  "document_type": "form",
-  "display_label": "Form",
-  "classification_confidence": 0.8956,
-  "classification_reasons": ["phrase: application/kyc form", "keyword: signature"],
-  "classification_is_ambiguous": false,
-  "classification_method": "rule_based",
-  "fields": {
-    "name": {
-      "value": "Aarav Sharma",
-      "confidence": 0.94,
-      "bbox": [185, 204, 345, 223],
-      "status": "extracted"
-    },
-    "date": {
-      "value": "2026-12-08",
-      "confidence": 0.96,
-      "bbox": [122, 267, 253, 285],
-      "status": "extracted"
-    },
-    "id_number": {
-      "value": "KYC-104829",
-      "confidence": 0.92,
-      "bbox": [195, 329, 336, 347],
-      "status": "extracted"
-    },
-    "address": {
-      "value": "42 MG Road, Bengaluru 560001",
-      "confidence": 0.952,
-      "bbox": [55, 390, 309, 476],
-      "status": "extracted"
-    }
-  }
-}
-```
-
-### Known Limitations (Phase 3)
-- Rule-based classification and regex extraction rely on printed/clean OCR text and common English label conventions; cursive handwriting or heavily stylized/unlabeled templates may return `unknown` or `missing` and require human review.
-- Multi-column tables or side-by-side labels on complex forms can split lines during OCR line grouping; Phase 4 validation and Phase 7 human review are designed to catch those cases.
-- Field-level F1 score against a broader labeled dataset is **pending** (will be measured and reported in Phase 8/9).
-
----
-
-## Phase 4: Validation Engine & Confidence Routing
-
-> **Demo Validation Notice:** Validation rules check formatting, calendar validity, configurable demo ID syntax, and OCR confidence only. Passing validation does **not** verify real identity or provide official banking KYC compliance.
-
-### Document-Type Mandatory Field Rules (`src/validation/rules.py`)
-Different document categories require different fields by default (configurable via `required_fields_by_type`):
-- `form`: `name`, `date`, `id_number`, `address`
-- `id_card`: `name`, `date`, `id_number` (`address` validated if present)
-- `receipt`: `date`, `address` (`name` and `id_number` optional)
-- `letter`: `name`, `date`, `address` (`id_number` optional)
-- `unknown`: `name`, `date`, `id_number`, `address`
-
-### Field & Cross-Field Checks
-- **Name:** Non-empty, 2–100 characters, alphabetic characters required, no digits or placeholder strings (`N/A`, `None`).
-- **Date:** Calendar validity checked via `datetime.strptime` across ISO, slash, dash, and month-name formats (rejects impossible dates like `2026-02-30`), plus checks that `Date of Birth` is not in the future.
-- **Demo ID Number:** Checked against configurable `DEMO_ID_REGEX` (default `^[A-Z]{2,5}-?[0-9]{4,10}$`).
-- **Address:** Minimum 8 characters, at least 2 words, and readable alphabetic characters.
-- **Cross-Field Checks:** Detects identical values mistakenly copied across `name`, `id_number`, and `address`, and flags receipt/invoice numbers if mistakenly placed into `id_number`.
-
-### Confidence Threshold & Review Routing (`src/validation/confidence.py`)
-- Default confidence threshold: **`0.75`** (`CONFIDENCE_THRESHOLD` in `.env.example` / `src/config.py`).
-- Evaluates the actual OCR-derived field confidence from Phase 3 (never invented).
-- **Document Statuses:**
-  - `auto_approved`: Supported category, all mandatory fields present and valid, no ambiguous or invalid fields, and required fields meet the confidence threshold.
-  - `manual_review`: Routed to human reviewers if any mandatory field is missing, any field is ambiguous, any field fails validation, any required field has confidence below threshold, or classification is `unknown`/ambiguous.
-  - `rejected`: Reserved strictly for unsupported, corrupted, or completely unreadable/blank inputs—never triggered merely by low OCR confidence.
-
-### Known Limitations (Phase 4)
-- Demo ID validation relies on configurable regex syntax and does not query external registries or checksum algorithms.
-- Cross-field rules cannot detect plausible-looking typos (such as a misspelled street name) unless OCR confidence drops below threshold or a human reviewer inspects the field.
-
----
-
-## Phase 5: SQLite Database, Security Controls & Audit Logging
-
-### SQLite Database Schema (`src/database/models.py`, `src/database/db.py`)
-- **`documents`:** Stores safe document metadata (`document_ref_id`, sanitized `filename`, `file_type`, `mime_type`, `file_size_bytes`, `page_count`), classification outcome, `processing_status`, `review_status`, measured CPU timings, and UTC timestamps. **Does not store uploaded images.**
-- **`extracted_fields`:** Stores field-level extraction, validation, and review statuses per `document_ref_id`. Sensitive `id_number` values are **always masked** (e.g., `******4829`) before insertion; **raw ID numbers are never stored in SQLite**.
-- **`audit_logs`:** Stores append-only event history (`document_ref_id`, `action_type`, `actor_id`, `field_name`, masked `before_value_masked` / `after_value_masked`, sanitized JSON `details`, `created_at`).
-- **SQL Safety:** All database queries use parameterized `?` placeholders and indexed lookups (`idx_documents_status`, `idx_extracted_fields_doc`, `idx_extracted_fields_review`, `idx_audit_logs_doc`).
-
-### Security Measures Implemented (`src/security/`)
-- **Sensitive Value Masking (`masking.py`):** `mask_id_number()` masks leading characters (keeping only trailing 2–4 chars), `sanitize_fields_for_persistence()` masks ID values and candidate lists before persistence, and `SensitiveDataFilter` scrubs recognizable ID patterns from Python logs.
-- **Upload & Path Validation (`file_validator.py`):** Checks extension allow-lists, size limits, magic-byte signatures (`JPEG`, `PNG`, `PDF`) against declared extensions/MIME types, sanitizes filenames, blocks path traversal via `validate_safe_path()`, and deletes temporary files cleanly via `safe_temp_file()`.
-- **Configuration Hygiene:** Settings live in environment variables (see `.env.example`, which contains no real secrets).
-
-### Audit Logging Workflow (`src/security/audit.py`)
-- Initial processing automatically records `DOCUMENT_PROCESSED` (or `DOCUMENT_REJECTED`).
-- Human reviewer decisions (`approved`, `corrected`, `rejected`) validate corrections and record `REVIEW_APPROVED`, `REVIEW_CORRECTED`, or `REVIEW_REJECTED` with masked before/after values and reviewer IDs.
-- SQLite `BEFORE UPDATE` and `BEFORE DELETE` triggers (`trg_audit_logs_no_update`, `trg_audit_logs_no_delete`) prevent modification or deletion of historical audit entries.
-
-### Limitations & Remaining Security Risks
-- **Demo Scope Only:** This hackathon prototype uses local SQLite without database-level encryption at rest, without user authentication / role-based access control (RBAC), and without TLS termination.
-- **Not Production BFSI Security:** Do not deploy with real customer PII or real identity documents without adding authenticated access control, encrypted storage, secret management, and legal compliance review.
-
-### Setup & Testing (Phases 1–6)
+Generate password hashes interactively without exposing plaintext credentials (`SESSION_SECRET_KEY` and `*_PASSWORD_HASH` stay in `.env` or deployment secret variables only):
 ```bash
-cd /Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing
-source .venv/bin/activate
-pytest -v
+python -m src.security.auth
 ```
 
----
-
-## Phase 6: FastAPI Backend API (`app/main.py`, `app/schemas.py`)
-
-### Running the API Server
+### 3. Run the Application & Tests
 ```bash
-cd /Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing
-source .venv/bin/activate
+# Unified Web Platform (Public Demo, Customer, Reviewer/Admin) + FastAPI API
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
-```
-Once running, open **Interactive Swagger UI** at `http://127.0.0.1:8000/docs`.
 
-### API Endpoints
-| Method | Endpoint | Purpose |
-| :--- | :--- | :--- |
-| `GET` | `/health` | Backend, SQLite, and Tesseract OCR health status |
-| `POST` | `/process` | Upload `JPG`/`JPEG`/`PNG`/`PDF`, run OCR + extraction + validation, save masked result |
-| `GET` | `/documents` | List processed documents (filterable by `processing_status`, `review_status`) |
-| `GET` | `/documents/{document_id}` | Retrieve a single masked document record |
-| `GET` | `/review-queue` | Retrieve documents currently awaiting human review |
-| `POST` | `/documents/{document_id}/review` | Approve, correct, or reject a field and record an immutable audit event |
-| `GET` | `/metrics` | Summary document counts and measured CPU processing speed |
-| `GET` | `/audit-logs` | Retrieve immutable masked audit history |
-
-### Example `curl` Commands
-```bash
-# 1. Check health
-curl http://127.0.0.1:8000/health
-
-# 2. Upload and process a synthetic sample document
-curl -X POST http://127.0.0.1:8000/process \
-  -F "file=@datasets/sample/sample_form.png"
-
-# 3. Check summary metrics
-curl http://127.0.0.1:8000/metrics
-```
-
----
-
-## Phase 7: Streamlit BFSI Dashboard & Human Review Interface (`app/dashboard.py`, `app/review.py`, `app/api_client.py`)
-
-### Architecture
-- The Streamlit UI communicates **exclusively via HTTP** (`KYCApiClient` in `app/api_client.py`) with the FastAPI backend (`API_BASE_URL`, defaulting to `http://127.0.0.1:8000`).
-- Streamlit never connects directly to SQLite or duplicates OCR/validation logic.
-- Uploaded document previews are held in browser session memory only for bounding-box visualization and are never persisted in SQLite.
-
-### Running the Full Application (2 Terminals)
-**Terminal 1 — Start the FastAPI backend:**
-```bash
-cd /Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing
-source .venv/bin/activate
-uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
-**Terminal 2 — Start the Streamlit dashboard:**
-```bash
-cd /Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing
-source .venv/bin/activate
+# Optional: Secondary Streamlit dashboard (separate terminal)
 streamlit run app/dashboard.py
-```
 
-Open `http://localhost:8501` in your browser to access:
-- **Overview & Metrics:** KPI cards, real `/metrics` CPU timings, status/category charts, and recent activity.
-- **Upload & Process:** Upload `JPG`/`JPEG`/`PNG`/`PDF` or test included synthetic samples, view annotated OCR bounding boxes, and inspect masked extracted fields.
-- **Human Review Queue:** Inspect flagged documents, preview highlighted bounding boxes, and submit `approved`, `corrected`, or `rejected` decisions to FastAPI.
-- **Audit History:** View immutable, masked audit events from `/audit-logs`.
-
----
-
-## Phase 8: Benchmarking, Security Audit & Deployment Readiness
-
-### Measured Benchmark Results (16-Document / 17-Page Synthetic Suite, Apple M2 CPU)
-See the full report in [docs/test_report.md](docs/test_report.md).
-
-- **Classification Accuracy (separate from Field F1):** `100.0%` (`16/16`)
-- **Field-Level Precision / Recall / F1 (Proposed System):** `0.9815` / `0.9636` / **`0.9725`**
-- **Straight-Through Processing (STP) on Valid Complete Docs:** **`91.67%`** (`11/12`, up from `83.33%` baseline without advanced OpenCV preprocessing)
-- **Human Review Rate (All 16 Docs):** **`31.25%`** (`5/16`, down from `37.50%` baseline; includes 4 intentionally incomplete/invalid docs)
-- **Measured CPU Latency & Throughput (Apple M2):** **`0.1676 s/page`** average (`0.2077 s` max), **`301.28 pages/min`** (target `< 3.0 s/page` met; Tesseract OCR is ~89% of CPU time)
-- **External Datasets (FUNSD / SROIE):** **Pending** (not bundled due to external licences)
-
-### Re-generate Synthetic Data & Run Benchmark
-```bash
-cd /Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing
-source .venv/bin/activate
-python -m datasets.generate_synthetic_data
-python -m datasets.benchmark
+# Full automated test suite (82 tests) and synthetic benchmark
 pytest -v
+python -m datasets.benchmark
 ```
 
-### Security Audit & Deployment Readiness
-- See [docs/deployment_and_security.md](docs/deployment_and_security.md) for verified security controls (ID masking, log scrubbing, magic-byte validation, parameterized SQL, append-only SQLite audit triggers, WAL mode) and mandatory production requirements before public deployment (OAuth2/JWT reviewer auth, TLS, persistent storage / PostgreSQL, database encryption at rest).
+---
+
+## Remaining Limitations & Future Scope
+
+- **Pending External Datasets:** Evaluation on **FUNSD** and **SROIE** remains **pending** (not bundled due to external research/competition licensing in [datasets/dataset_info.md](datasets/dataset_info.md)).
+- **Synthetic Benchmark Scope:** Current accuracy (`100%` classification, `0.9725` Field F1, `91.67%` STP) is measured on synthetic printed documents; real-world camera glare, heavy distortion, cursive handwriting, and dense multi-column layouts remain harder edge cases.
+- **Render Free-Tier Constraints:** Deployed Free-tier instances (`plan: free`, `512 MB` RAM, shared vCPU) spin down on inactivity (~`30–50 s` cold start), use ephemeral `/tmp/kyc_records.db` SQLite storage that resets across restarts/redeploys, and store token revocations and rate-limit buckets in single-worker (`--workers 1`) memory.
+- **CPU Performance Variance:** OCR throughput differs substantially between dedicated local CPUs (`0.1676 s/page` on Apple M2) and constrained shared cloud vCPUs (~`2.2–3.2 s/doc` observed on Render Free tier with `OMP_THREAD_LIMIT=1`).
+- **Not Certified KYC / Aadhaar Compliance:** This prototype does **not** perform official Aadhaar/UIDAI verification, government registry lookups, encrypted managed database storage at rest, or regulated BFSI KYC compliance.
+- **Planned Enhancements:** Run external FUNSD/SROIE evaluations locally, add a lightweight document-transformer fallback for complex unlabeled layouts, and migrate persistence/revocation from ephemeral SQLite + process memory to managed PostgreSQL and Redis for production deployments.
 
 ---
 
-## Phase 9: Hackathon Submission Assets, Screenshots & Future Scope
+## Project Evolution & Reference Artifacts
 
-### Submission Artifacts (`docs/`)
-- **System Architecture Diagram:** [docs/architecture.png](docs/architecture.png) (editable sources: [docs/architecture.mmd](docs/architecture.mmd), [docs/architecture.svg](docs/architecture.svg))
-- **Hackathon Presentation (10 Slides):** [docs/presentation.pptx](docs/presentation.pptx) and [docs/presentation.pdf](docs/presentation.pdf)
-- **Live Demo Walkthrough:** [docs/demo_guide.md](docs/demo_guide.md)
-- **Benchmark & Test Report:** [docs/test_report.md](docs/test_report.md)
-- **Security & Deployment Readiness:** [docs/deployment_and_security.md](docs/deployment_and_security.md)
-
-### Live Portals & Demo Views
-- **Public Demo / Visitor Portal (`https://intelligent-kyc-platform.onrender.com/`):** Live sample selector, Canvas bounding-box overlay, masked outputs, and benchmark transparency cards.
-- **Customer Portal (`https://intelligent-kyc-platform.onrender.com/customer`):** Server-isolated document upload, processing status, field inspection, and personal history.
-- **Reviewer & Admin Portal (`https://intelligent-kyc-platform.onrender.com/reviewer`):** Operations KPIs, classification charts, human review queue, immutable audit history, and admin user management.
-
-### Limitations & Future Scope
-- **Dataset & OCR Scope:** Synthetic benchmarks evaluate 16 fictional printed documents (17 pages) plus 2 separate Telugu/bilingual synthetic samples; real-world camera glare, shadows, handwriting, and complex multi-column forms remain untested (`FUNSD` and `SROIE` are **Pending** due to external licences). Local macOS without `tesseract-lang` lacks `tel` (safely triggering `eng` fallback and `manual_review`), whereas the deployed Docker container includes `tesseract-ocr-tel`.
-- **Free-Tier Hosting & Persistence Limitations:** The public Render Free deployment (`plan: free`, `512 MB` RAM, shared vCPU) spins down after inactivity (cold start ~30–50 s), exhibits higher shared-CPU latency (~`2.7–3.2 s/doc` vs `0.1676 s/page` locally), and uses ephemeral `/tmp/kyc_records.db` SQLite storage that resets on container restart/redeploy. Rate limiting and token revocation live in single-worker (`--workers 1`) memory.
-- **Compliance & Security Scope:** Hackathon prototype only — not an official banking KYC or government ID verification system. Production deployment requires encrypted managed PostgreSQL, persistent object/DB storage, Redis-backed rate limiting/revocation, and formal compliance review.
-- **Future Scope:** Evaluate against locally downloaded FUNSD/SROIE subsets, add a lightweight transformer fallback (`LayoutLM` / `Donut`) for unlabeled layouts, and migrate persistence to managed PostgreSQL.
-
-### Live Deployment & GitHub Repository
-- **Public Demo Website:** https://intelligent-kyc-platform.onrender.com/
-- **Customer Portal:** https://intelligent-kyc-platform.onrender.com/customer
-- **Reviewer / Admin Portal:** https://intelligent-kyc-platform.onrender.com/reviewer
-- **API Health Check:** https://intelligent-kyc-platform.onrender.com/health
-- **Repository URL:** https://github.com/parigalajashwanth-alt/intelligent-kyc-document-processing
-- **Default Branch:** `main`
-
----
-
-## Phase 10A / 10B: Three-Portal Fintech Web App, RBAC, Telugu OCR & Deployment
-
-- **Unified Fintech Web Platform (`app/web/` served by FastAPI):**
-  - **Public Demo / Visitor Portal (`/` and `/demo`):** Product overview, 4-stage pipeline walkthrough, live benchmark summary, interactive synthetic-sample selector (`GET /public/samples`, `GET /public/samples/{name}/preview`, `POST /public/process-sample`), HTML5 Canvas bounding-box overlay, and masked outputs — strictly isolated from persisted user/reviewer SQLite tables.
-  - **Customer / User Portal (`/customer`):** Dedicated customer login & self-registration (`POST /auth/register`, strictly hardcoded to `role="customer"`, rejecting privilege escalation), document upload & progress bar (`POST /process`), server-enforced owner isolation (`GET /documents`, `GET /documents/{id}`, `GET /customer/metrics` return `403` on cross-customer access), extracted field preview, and personal submission history.
-  - **Private Admin / Reviewer Portal (`/reviewer`, `/admin`):** Protected operations dashboard (`GET /admin/analytics`), human-in-the-loop review queue (`GET /review-queue`, `POST /documents/{id}/review` with `approved`/`corrected`/`rejected`), immutable audit history (`GET /audit-logs`), and admin-only user/reviewer management (`GET/POST/PATCH /admin/users`).
-- **Telugu (`tel`) OCR & Safe Fallback:** `Dockerfile` installs both `tesseract-ocr-eng` and `tesseract-ocr-tel`; `classifier.py`, `field_extractor.py`, and `rules.py` support Telugu labels and Unicode script. When `tel` is unavailable in an environment, `resolve_ocr_languages_with_status()` falls back safely to `eng`, sets `language_fallback_used=True`, and routes to `manual_review`.
-- **Postman Collection & Environment:** Importable [docs/postman_collection.json](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/docs/postman_collection.json) and [docs/postman_environment.json](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/docs/postman_environment.json) covering all public, customer, reviewer, admin, and negative security checks.
-- **Reproducible Benchmarks:** JSON report at [docs/benchmark_report.json](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/docs/benchmark_report.json) and Markdown report at [docs/test_report.md](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/docs/test_report.md) (`100%` classification accuracy, `0.9725` Field F1, `91.67%` STP on valid complete docs, `31.25%` human review rate overall, `0.1676 s/page` avg Apple M2 CPU, `301.28 pages/min`; FUNSD/SROIE external datasets remain **Pending**).
-- **Deployment Files:** [Dockerfile](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/Dockerfile), [render.yaml](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/render.yaml) (`plan: free`), [.streamlit/config.toml](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/.streamlit/config.toml), and [.streamlit/secrets.toml.example](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/.streamlit/secrets.toml.example).
-- **Local Demo Account Setup:** Generate password hashes interactively (never commit plaintext secrets) with `python -m src.security.auth` and set `CUSTOMER_USERNAME`/`CUSTOMER_PASSWORD_HASH`, `REVIEWER_USERNAME`/`REVIEWER_PASSWORD_HASH`, `ADMIN_USERNAME`/`ADMIN_PASSWORD_HASH`, and `SESSION_SECRET_KEY` in `.env` or deployment environment variables.
-- **Full Security & Deployment Guide:** [docs/deployment_and_security.md](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/docs/deployment_and_security.md).
+| Milestone | Scope Implemented |
+| :--- | :--- |
+| **Phases 1–5** | Environment setup, OpenCV preprocessing + Tesseract OCR, rule classifier & extractor, validation/confidence routing, SQLite WAL schema, ID masking, log scrubbing, immutable audit triggers |
+| **Phases 6–9** | FastAPI REST backend, optional Streamlit operator UI, 16-doc synthetic benchmark (`0.9725` F1), submission assets ([docs/architecture.png](docs/architecture.png), [docs/presentation.pdf](docs/presentation.pdf), [docs/demo_guide.md](docs/demo_guide.md), [docs/test_report.md](docs/test_report.md), [docs/deployment_and_security.md](docs/deployment_and_security.md)) |
+| **Phase 10A/10B** | Unified 3-portal fintech web app (`app/web/`), PBKDF2 + RBAC + customer isolation + logout revocation, Docker Telugu (`eng+tel`) OCR & fallback routing, Postman suite ([docs/postman_collection.json](docs/postman_collection.json)), Render deployment |
+| **Commit `5e1236d`** | Synthetic Aadhaar-style card classification, bilingual `English / Telugu` labels, `DOB`/`YOB`/12-digit ID/16-digit VID extraction, physical pixel-level preview redaction, and API/error/audit masking (`82` passing tests) |
