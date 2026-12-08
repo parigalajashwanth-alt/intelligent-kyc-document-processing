@@ -1,0 +1,22 @@
+# Pinned tested Python dependencies (Python 3.13 / macOS Apple Silicon)
+# Phase 2: Image preprocessing, PDF rasterization, OCR, and testing
+numpy==2.5.5
+opencv-python-headless==5.1.0.95
+pillow==13.0.0
+pypdfium2==5.15.2
+pytesseract==0.3.13
+pytest==9.2.0
+
+# Phase 6: FastAPI backend & API testing
+fastapi==0.165.2
+httpx==0.29.0
+pydantic==2.14.4
+python-multipart==0.0.34
+uvicorn==0.56.0
+
+# Phase 7: Streamlit frontend dashboard
+altair==6.4.0
+pandas==3.1.2
+pyarrow==26.0.1
+requests==2.34.2
+streamlit==1.68.0

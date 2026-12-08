@@ -1,0 +1,38 @@
+{
+  "sample_form.png": {
+    "document_type": "form",
+    "fields": {
+      "name": "Aarav Sharma",
+      "date": "2026-12-08",
+      "id_number": "KYC-104829",
+      "address": "42 MG Road, Bengaluru 560001"
+    }
+  },
+  "sample_receipt.png": {
+    "document_type": "receipt",
+    "fields": {
+      "name": "Meera Nair",
+      "date": "15-08-2025",
+      "id_number": null,
+      "address": "18 Park Street, Pune 411001"
+    }
+  },
+  "sample_id_card.png": {
+    "document_type": "id_card",
+    "fields": {
+      "name": "Kiran Rao",
+      "date": "14/05/1992",
+      "id_number": "DEMO-552190",
+      "address": "74 Lake View Colony, Kurnool 518001"
+    }
+  },
+  "sample_letter.png": {
+    "document_type": "letter",
+    "fields": {
+      "name": "Rohan Verma",
+      "date": "08 Dec 2026",
+      "id_number": "KYC-778210",
+      "address": "109 Cedar Avenue, Hyderabad 500081"
+    }
+  }
+}

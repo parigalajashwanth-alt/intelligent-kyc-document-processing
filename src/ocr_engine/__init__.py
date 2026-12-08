@@ -1,0 +1,53 @@
+"""Image preprocessing and OCR engine wrappers."""
+
+from src.ocr_engine.ocr import (
+    BoundingBox,
+    DocumentOCRResult,
+    DocumentReadError,
+    OCREngineError,
+    OCRLine,
+    OCRWord,
+    PageOCRResult,
+    get_available_ocr_languages,
+    load_pdf_pages,
+    process_document_bytes,
+    process_document_file,
+    resolve_ocr_languages,
+    resolve_tesseract_cmd,
+    run_ocr_on_image,
+    validate_file_input,
+)
+from src.ocr_engine.preprocessing import (
+    ImageLoadError,
+    PreprocessResult,
+    compute_blur_score,
+    estimate_skew_angle,
+    load_image_from_bytes,
+    load_image_from_path,
+    preprocess_image,
+)
+
+__all__ = [
+    "BoundingBox",
+    "DocumentOCRResult",
+    "DocumentReadError",
+    "ImageLoadError",
+    "OCREngineError",
+    "OCRLine",
+    "OCRWord",
+    "PageOCRResult",
+    "PreprocessResult",
+    "compute_blur_score",
+    "estimate_skew_angle",
+    "get_available_ocr_languages",
+    "load_image_from_bytes",
+    "load_image_from_path",
+    "load_pdf_pages",
+    "preprocess_image",
+    "process_document_bytes",
+    "process_document_file",
+    "resolve_ocr_languages",
+    "resolve_tesseract_cmd",
+    "run_ocr_on_image",
+    "validate_file_input",
+]

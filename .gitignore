@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.secret
+secrets/
+
+# Database & runtime uploads (never commit uploaded docs, temp files, or local DBs)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+kyc_tmp_*
+
+# External third-party datasets and private documents
+datasets/external/
+datasets/funsd/
+datasets/sroie/
+private_docs/
+
+# macOS & IDE
+.DS_Store
+.vscode/
+.idea/
