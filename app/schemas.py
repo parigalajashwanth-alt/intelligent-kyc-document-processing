@@ -107,8 +107,81 @@ class ReviewActionRequest(BaseModel):
     field_name: Literal["name", "date", "id_number", "address"]
     action: Literal["approved", "corrected", "rejected"]
     corrected_value: Optional[str] = Field(default=None, max_length=300)
-    reviewer_id: str = Field(default="demo_reviewer_01", min_length=1, max_length=64)
     comment: str = Field(default="", max_length=300)
+
+
+class LoginRequest(BaseModel):
+    """Credentials submitted by a private reviewer or admin."""
+
+    username: str = Field(..., min_length=1, max_length=64)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class UserInfoSchema(BaseModel):
+    """Authenticated reviewer/admin identity summary."""
+
+    username: str
+    role: str
+    expires_at: int
+
+
+class LoginResponse(BaseModel):
+    """Signed Bearer token response returned on successful authentication."""
+
+    access_token: str
+    token_type: str = "bearer"
+    user: UserInfoSchema
+    demo_disclaimer: str
+
+
+class LogoutResponse(BaseModel):
+    """Session revocation confirmation."""
+
+    message: str
+
+
+class PublicSampleItemSchema(BaseModel):
+    """Safe metadata for a pre-generated fictional sample document."""
+
+    sample_name: str
+    document_type: str
+    quality_tag: str
+    page_count: int
+    file_type: str
+
+
+class PublicSampleListResponse(BaseModel):
+    """List of available pre-generated fictional demo documents."""
+
+    count: int
+    samples: list[PublicSampleItemSchema]
+
+
+class PublicSampleProcessRequest(BaseModel):
+    """Request to run the pipeline on an allow-listed pre-generated sample."""
+
+    sample_name: str = Field(..., min_length=1, max_length=120)
+    enable_advanced_preprocessing: Optional[bool] = None
+    confidence_threshold: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+
+
+class PublicDemoProcessResponse(BaseModel):
+    """Isolated public demo response (never persisted to reviewer SQLite tables)."""
+
+    sample_name: str
+    document_type: str
+    classification_confidence: float
+    classification_reasons: list[str] = Field(default_factory=list)
+    processing_status: str
+    average_ocr_confidence: float
+    processing_time_sec: float
+    pages_per_minute: float
+    validation_reasons: list[str] = Field(default_factory=list)
+    fields: dict[str, Any] = Field(default_factory=dict)
+    fields_requiring_review: list[str] = Field(default_factory=list)
+    page_metrics: list[PageQualityMetricSchema] = Field(default_factory=list)
+    persisted_to_reviewer_db: bool = False
+    demo_disclaimer: str
 
 
 class ReviewActionResponse(BaseModel):
@@ -160,4 +233,6 @@ class HealthResponse(BaseModel):
     ocr_engine: str
     tesseract_available: bool
     available_languages: list[str] = Field(default_factory=list)
+    public_demo_mode: bool = True
+    auth_configured: bool = False
     demo_disclaimer: str

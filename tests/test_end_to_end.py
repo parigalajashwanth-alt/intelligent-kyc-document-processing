@@ -13,15 +13,23 @@ from app.review import draw_field_bounding_boxes, render_preview_image_from_byte
 from datasets.benchmark import run_full_benchmark
 from datasets.generate_synthetic_data import render_document_image
 from src.config import PROJECT_ROOT
+from src.security import hash_password
 
 SAMPLE_DIR = PROJECT_ROOT / "datasets" / "sample"
 
 
 @pytest.fixture()
 def e2e_client(tmp_path: Path) -> KYCApiClient:
-    app = create_app(db_path=tmp_path / "e2e_kyc.db")
+    app = create_app(
+        db_path=tmp_path / "e2e_kyc.db",
+        configured_users={
+            "reviewer_e2e": ("reviewer", hash_password("E2EReviewerPass#1"))
+        },
+    )
     with TestClient(app) as tc:
-        yield KYCApiClient(base_url=str(tc.base_url), client=tc)
+        client = KYCApiClient(base_url=str(tc.base_url), client=tc)
+        client.login("reviewer_e2e", "E2EReviewerPass#1")
+        yield client
 
 
 def test_e2e_png_jpeg_and_multipage_pdf_pipeline(e2e_client: KYCApiClient) -> None:
@@ -126,7 +134,6 @@ def test_e2e_human_review_approve_correct_and_reject_actions(
         field_name="id_number",
         action="corrected",
         corrected_value="KYC-990011",
-        reviewer_id="reviewer_e2e",
         comment="Added missing synthetic ID",
     )
     assert corrected["document"]["processing_status"] == "reviewed_approved"
@@ -143,7 +150,6 @@ def test_e2e_human_review_approve_correct_and_reject_actions(
         document_id=doc2_id,
         field_name="date",
         action="rejected",
-        reviewer_id="reviewer_e2e",
         comment="Date unreadable/missing",
     )
     assert rejected["document"]["processing_status"] == "rejected"
@@ -163,7 +169,6 @@ def test_e2e_human_review_approve_correct_and_reject_actions(
             document_id=doc3_id,
             field_name=flagged_field,
             action="approved",
-            reviewer_id="reviewer_e2e",
             comment="Confirmed legible",
         )
     assert res["document"]["processing_status"] == "reviewed_approved"

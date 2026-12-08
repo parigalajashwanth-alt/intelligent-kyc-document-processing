@@ -49,7 +49,9 @@ def sanitize_filename(filename: str) -> str:
 
 
 def validate_safe_path(base_dir: Path, target_path: Path) -> Path:
-    """Ensure target_path resolves strictly inside base_dir."""
+    """Ensure target_path is not a symlink and resolves strictly inside base_dir."""
+    if target_path.is_symlink():
+        raise FileSecurityError("Symbolic links are not permitted.")
     resolved_base = base_dir.resolve()
     resolved_target = target_path.resolve()
     try:

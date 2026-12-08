@@ -338,3 +338,13 @@ pytest -v
 ### GitHub Repository
 - **Repository URL:** https://github.com/parigalajashwanth-alt/intelligent-kyc-document-processing
 - **Default Branch:** `main`
+
+---
+
+## Phase 10A / 10A.1: Hardened Public Demo & Protected Reviewer Access
+
+- **Public Visitor Mode (`GET /public/samples`, `POST /public/process-sample`):** Public visitors run the live OCR, classification, extraction, and validation pipeline on **pre-generated fictional sample documents only**, seeing masked IDs (`******4829`) without touching or polluting the reviewer SQLite database.
+- **Private Reviewer / Admin Mode (`POST /auth/login`, `POST /process`, `/review-queue`, `/documents`, `/documents/{id}/review`, `/metrics`, `/audit-logs`):** Protected server-side with `PBKDF2-HMAC-SHA256` password verification, signed expiring Bearer tokens (`401`/`403`), logout revocation, security headers (`no-store`, `nosniff`, `DENY`), disabled `/docs` in production, bounded upload reads (`413`), sliding-window rate limiting (`429`), and explicit `CORS_ALLOWED_ORIGINS`.
+- **Deployment Files:** [Dockerfile](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/Dockerfile), [render.yaml](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/render.yaml), [.streamlit/config.toml](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/.streamlit/config.toml), and [.streamlit/secrets.toml.example](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/.streamlit/secrets.toml.example).
+- **Local Reviewer Login Testing:** Generate a hash interactively (hidden prompt, no CLI password args) with `python -m src.security.auth` and set `REVIEWER_USERNAME`, `REVIEWER_PASSWORD_HASH`, and `SESSION_SECRET_KEY` in `.env` (never commit `.env`).
+- **Full Security & Deployment Guide:** [docs/deployment_and_security.md](file:///Users/jashwanthparigala/.gemini/antigravity/scratch/intelligent-kyc-processing/docs/deployment_and_security.md).

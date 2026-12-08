@@ -1,0 +1,43 @@
+services:
+  - type: web
+    name: intelligent-kyc-api
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    disk:
+      name: kyc-sqlite-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: PUBLIC_DEMO_MODE
+        value: "true"
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
+      - key: DATABASE_PATH
+        value: /var/data/kyc_records.db
+      - key: MAX_FILE_SIZE_MB
+        value: "5"
+      - key: PUBLIC_RATE_LIMIT_REQUESTS
+        value: "20"
+      - key: PUBLIC_RATE_LIMIT_WINDOW_SEC
+        value: "60"
+      - key: LOGIN_RATE_LIMIT_REQUESTS
+        value: "10"
+      - key: LOGIN_RATE_LIMIT_WINDOW_SEC
+        value: "60"
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: SESSION_SECRET_KEY
+        generateValue: true
+      - key: SESSION_TTL_MINUTES
+        value: "60"
+      - key: REVIEWER_USERNAME
+        sync: false
+      - key: REVIEWER_PASSWORD_HASH
+        sync: false
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD_HASH
+        sync: false

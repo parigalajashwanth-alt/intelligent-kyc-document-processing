@@ -1,26 +1,49 @@
-"""FastAPI backend connecting OCR, classification, extraction, validation, and SQLite."""
+"""FastAPI backend with isolated public sample demo & protected reviewer endpoints."""
 
 from contextlib import asynccontextmanager
+import ipaddress
+import json
 import logging
 from pathlib import Path
 import sqlite3
-from typing import Iterator, Optional
+from typing import Any, Iterator, Optional
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile, status
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.schemas import (
     AuditHistoryResponse,
     DocumentListResponse,
     DocumentRecordSchema,
     HealthResponse,
+    LoginRequest,
+    LoginResponse,
+    LogoutResponse,
     MetricsResponse,
     PageQualityMetricSchema,
     ProcessDocumentResponse,
+    PublicDemoProcessResponse,
+    PublicSampleItemSchema,
+    PublicSampleListResponse,
+    PublicSampleProcessRequest,
     ReviewActionRequest,
     ReviewActionResponse,
     ReviewQueueResponse,
+    UserInfoSchema,
 )
-from src.config import get_settings
+from src.config import PROJECT_ROOT, Settings, get_settings
 from src.database import (
     apply_reviewer_action,
     get_connection,
@@ -40,15 +63,34 @@ from src.ocr_engine import (
     resolve_tesseract_cmd,
 )
 from src.security import (
+    AuthError,
+    AuthenticatedUser,
     FileSecurityError,
     SensitiveDataFilter,
+    SlidingWindowRateLimiter,
+    authenticate_user,
+    create_access_token,
     get_audit_history,
     mask_text_for_logs,
+    prune_revoked_tokens,
+    sanitize_fields_for_persistence,
+    validate_safe_path,
     validate_uploaded_file,
+    verify_access_token,
 )
 from src.validation import DEMO_DISCLAIMER, validate_and_route_document
 
 logger = logging.getLogger(__name__)
+_BEARER_SCHEME = HTTPBearer(auto_error=False)
+_SAMPLE_DIR = PROJECT_ROOT / "datasets" / "sample"
+_NO_STORE_PREFIXES = (
+    "/auth",
+    "/documents",
+    "/review-queue",
+    "/audit-logs",
+    "/metrics",
+    "/process",
+)
 
 
 def _configure_logging() -> None:
@@ -60,10 +102,167 @@ def _configure_logging() -> None:
         logger.addFilter(SensitiveDataFilter())
 
 
-def create_app(db_path: Optional[Path] = None) -> FastAPI:
-    """Create and configure the FastAPI application."""
-    settings = get_settings()
-    resolved_db_path = Path(db_path) if db_path is not None else settings.database_path
+_INTERNAL_PROXY_NETWORKS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("100.64.0.0/10"),
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("fc00::/7"),
+    ipaddress.ip_network("fe80::/10"),
+)
+
+
+def _parse_valid_ip(raw_ip: str) -> Optional[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    """Parse an IP literal safely or return None if invalid."""
+    try:
+        return ipaddress.ip_address(raw_ip.strip())
+    except ValueError:
+        return None
+
+
+def _build_trusted_proxy_networks(
+    extra_cidrs: tuple[str, ...] = (),
+) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    """Combine RFC 1918/loopback proxy networks with optional configured proxy CIDRs."""
+    nets: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = list(
+        _INTERNAL_PROXY_NETWORKS
+    )
+    for raw_cidr in extra_cidrs:
+        try:
+            nets.append(ipaddress.ip_network(raw_cidr.strip(), strict=False))
+        except ValueError:
+            logger.warning("Ignoring invalid TRUSTED_PROXY_CIDRS entry.")
+    return tuple(nets)
+
+
+def _is_trusted_proxy_ip(
+    ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    trusted_nets: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...],
+) -> bool:
+    """Return True if ip_obj belongs to a trusted internal or configured proxy CIDR."""
+    return any(ip_obj in net for net in trusted_nets)
+
+
+def _is_trusted_proxy_peer(
+    peer_host: str,
+    trusted_nets: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...],
+) -> bool:
+    """Return True only when the actual TCP peer IP is a trusted proxy network."""
+    ip_obj = _parse_valid_ip(peer_host)
+    if ip_obj is None:
+        return False
+    return _is_trusted_proxy_ip(ip_obj, trusted_nets)
+
+
+def _client_key(
+    request: Request,
+    trust_proxy_headers: bool,
+    trusted_nets: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = _INTERNAL_PROXY_NETWORKS,
+) -> str:
+    """Resolve client IP safely from the real TCP peer and trusted proxy headers.
+
+    - When trust_proxy_headers is False or the immediate TCP peer is not a trusted
+      proxy network, all forwarded headers are ignored to prevent IP spoofing.
+    - Duplicate True-Client-IP / CF-Connecting-IP headers are ignored (ambiguous).
+    - All duplicate X-Forwarded-For header lines are flattened via getlist() and
+      walked right-to-left, skipping only trusted proxy CIDRs.
+    """
+    peer_host = str(request.client.host) if (request.client and request.client.host) else ""
+    if not trust_proxy_headers or not _is_trusted_proxy_peer(peer_host, trusted_nets):
+        return peer_host or "unknown_client"
+
+    for header_name in ("true-client-ip", "cf-connecting-ip"):
+        values = [v.strip() for v in request.headers.getlist(header_name) if v.strip()]
+        if len(values) == 1:
+            parsed = _parse_valid_ip(values[0])
+            if parsed is not None:
+                return str(parsed)
+
+    xff_lines = request.headers.getlist("x-forwarded-for")
+    if xff_lines:
+        ips = [
+            part.strip()
+            for line in xff_lines
+            for part in line.split(",")
+            if part.strip()
+        ]
+        for candidate in reversed(ips):
+            parsed = _parse_valid_ip(candidate)
+            if parsed is not None and not _is_trusted_proxy_ip(parsed, trusted_nets):
+                return str(parsed)
+
+    return peer_host or "unknown_client"
+
+
+def _enforce_rate_limit(
+    limiter: SlidingWindowRateLimiter,
+    request: Request,
+    trust_proxy_headers: bool,
+    action_label: str,
+    trusted_nets: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = _INTERNAL_PROXY_NETWORKS,
+) -> None:
+    allowed, retry_after = limiter.check(
+        _client_key(request, trust_proxy_headers, trusted_nets)
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                f"Rate limit exceeded for {action_label}. "
+                f"Please retry after {retry_after} seconds."
+            ),
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+def _load_sample_catalog(sample_dir: Path = _SAMPLE_DIR) -> dict[str, dict[str, Any]]:
+    """Load the allow-listed pre-generated fictional sample metadata."""
+    gt_path = sample_dir / "ground_truth.json"
+    if not gt_path.is_file():
+        return {}
+    return json.loads(gt_path.read_text(encoding="utf-8"))
+
+
+async def _read_bounded_upload(file: UploadFile, max_bytes: int) -> bytes:
+    """Read uploaded bytes in chunks and stop immediately if max_bytes is exceeded."""
+    chunks: list[bytes] = []
+    total = 0
+    chunk_size = 64 * 1024
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            max_mb = max_bytes / (1024 * 1024)
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=f"Uploaded file exceeds maximum allowed size of {max_mb:.1f} MB.",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def create_app(
+    db_path: Optional[Path] = None,
+    settings: Optional[Settings] = None,
+    configured_users: Optional[dict[str, tuple[str, str]]] = None,
+    sample_dir: Optional[Path] = None,
+) -> FastAPI:
+    """Create and configure the FastAPI application with hardened access boundaries."""
+    app_settings = settings or get_settings()
+    resolved_db_path = Path(db_path) if db_path is not None else app_settings.database_path
+    resolved_sample_dir = Path(sample_dir) if sample_dir is not None else _SAMPLE_DIR
+    users_map = (
+        configured_users
+        if configured_users is not None
+        else app_settings.get_configured_users()
+    )
+    is_prod = app_settings.app_env == "production"
+    trusted_nets = _build_trusted_proxy_networks(app_settings.trusted_proxy_cidrs)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -74,15 +273,59 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
     application = FastAPI(
         title="Intelligent KYC Document Processing API",
         description=(
-            "Hackathon demo API for OCR, classification, structured field extraction, "
-            "validation, human-in-the-loop review, and audit logging. "
+            "Hackathon demo API with isolated pre-generated public demo samples "
+            "and authenticated reviewer/admin workflows. "
             "Demo only — not official banking KYC verification."
         ),
-        version="0.6.0",
+        version="0.10.1",
         lifespan=lifespan,
+        docs_url=None if is_prod else "/docs",
+        redoc_url=None if is_prod else "/redoc",
+        openapi_url=None if is_prod else "/openapi.json",
     )
+
+    # Restrict CORS to explicit non-wildcard frontend origins.
+    allowed_origins = [
+        o for o in app_settings.cors_allowed_origins if not (is_prod and o == "*")
+    ]
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=allowed_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
+    @application.middleware("http")
+    async def add_security_headers(request: Request, call_next) -> Response:
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        if request.url.path.startswith(_NO_STORE_PREFIXES):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @application.exception_handler(Exception)
+    async def unhandled_exception_handler(_request: Request, exc: Exception) -> JSONResponse:
+        logger.error("Unhandled server error: %s", mask_text_for_logs(type(exc).__name__))
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"detail": "Internal server error."},
+        )
+
     application.state.db_path = resolved_db_path
-    application.state.settings = settings
+    application.state.settings = app_settings
+    application.state.configured_users = users_map
+    application.state.revoked_jtis: dict[str, int] = {}
+    application.state.upload_limiter = SlidingWindowRateLimiter(
+        max_requests=app_settings.public_rate_limit_requests,
+        window_seconds=app_settings.public_rate_limit_window_sec,
+    )
+    application.state.login_limiter = SlidingWindowRateLimiter(
+        max_requests=app_settings.login_rate_limit_requests,
+        window_seconds=app_settings.login_rate_limit_window_sec,
+    )
 
     def get_db() -> Iterator[sqlite3.Connection]:
         init_db(application.state.db_path)
@@ -92,11 +335,61 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
         finally:
             conn.close()
 
+    def _effective_secret() -> str:
+        secret = application.state.settings.session_secret_key
+        if application.state.settings.app_env == "production" and len(secret) < 32:
+            return ""
+        return secret
+
+    def get_current_user(
+        credentials: Optional[HTTPAuthorizationCredentials] = Depends(_BEARER_SCHEME),
+    ) -> AuthenticatedUser:
+        if credentials is None or credentials.scheme.lower() != "bearer":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Authentication required for reviewer/admin endpoints.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        secret_key = _effective_secret()
+        if not secret_key:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Authentication service is not configured.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        prune_revoked_tokens(application.state.revoked_jtis)
+        try:
+            return verify_access_token(
+                token=credentials.credentials,
+                secret_key=secret_key,
+                revoked_jtis=application.state.revoked_jtis,
+            )
+        except AuthError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=str(exc),
+                headers={"WWW-Authenticate": "Bearer"},
+            ) from exc
+
+    def require_reviewer(
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> AuthenticatedUser:
+        if user.role not in {"reviewer", "admin"}:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permissions for reviewer operations.",
+            )
+        return user
+
+    # ------------------------------------------------------------------
+    # Public Endpoints (No Login Required; Isolated from Reviewer DB)
+    # ------------------------------------------------------------------
+
     @application.get(
         "/health",
         response_model=HealthResponse,
         tags=["System"],
-        summary="Check backend, database, and OCR engine health",
+        summary="Public health check for backend, database, and OCR engine",
     )
     def health_check(conn: sqlite3.Connection = Depends(get_db)) -> HealthResponse:
         conn.execute("SELECT 1").fetchone()
@@ -109,29 +402,276 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
         except OCREngineError:
             tesseract_ok = False
 
+        auth_ready = bool(
+            _effective_secret() and application.state.configured_users
+        )
         return HealthResponse(
             status="ok" if tesseract_ok else "degraded",
             database="ok",
-            ocr_engine=settings.ocr_engine,
+            ocr_engine=app_settings.ocr_engine,
             tesseract_available=tesseract_ok,
             available_languages=langs,
+            public_demo_mode=app_settings.public_demo_mode,
+            auth_configured=auth_ready,
+            demo_disclaimer=DEMO_DISCLAIMER,
+        )
+
+    @application.get(
+        "/public/samples",
+        response_model=PublicSampleListResponse,
+        tags=["Public Demo"],
+        summary="List pre-generated fictional sample documents for public demo",
+    )
+    def list_public_samples() -> PublicSampleListResponse:
+        catalog = _load_sample_catalog(resolved_sample_dir)
+        items = []
+        for sample_name, meta in sorted(catalog.items()):
+            ext = Path(sample_name).suffix.lower().lstrip(".")
+            items.append(
+                PublicSampleItemSchema(
+                    sample_name=sample_name,
+                    document_type=str(meta.get("document_type", "unknown")),
+                    quality_tag=str(meta.get("quality_tag", "clean")),
+                    page_count=int(meta.get("page_count", 1)),
+                    file_type=ext,
+                )
+            )
+        return PublicSampleListResponse(count=len(items), samples=items)
+
+    @application.post(
+        "/public/process-sample",
+        response_model=PublicDemoProcessResponse,
+        tags=["Public Demo"],
+        summary="Run OCR/extraction/validation on a pre-generated fictional sample (isolated)",
+    )
+    def process_public_sample(
+        request: Request,
+        payload: PublicSampleProcessRequest,
+    ) -> PublicDemoProcessResponse:
+        _enforce_rate_limit(
+            application.state.upload_limiter,
+            request,
+            app_settings.trust_proxy_headers,
+            action_label="public demo requests",
+            trusted_nets=trusted_nets,
+        )
+
+        catalog = _load_sample_catalog(resolved_sample_dir)
+        if payload.sample_name not in catalog:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Requested sample document is not in the public demo catalog.",
+            )
+
+        try:
+            sample_path = validate_safe_path(
+                resolved_sample_dir, resolved_sample_dir / payload.sample_name
+            )
+        except FileSecurityError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid sample name.",
+            ) from exc
+
+        if not sample_path.is_file():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Sample document file not available.",
+            )
+
+        raw_bytes = sample_path.read_bytes()
+        use_advanced = (
+            app_settings.enable_advanced_preprocessing
+            if payload.enable_advanced_preprocessing is None
+            else payload.enable_advanced_preprocessing
+        )
+        threshold = (
+            app_settings.confidence_threshold
+            if payload.confidence_threshold is None
+            else payload.confidence_threshold
+        )
+
+        try:
+            ocr_result = process_document_bytes(
+                file_bytes=raw_bytes,
+                filename=sample_path.name,
+                languages=app_settings.ocr_languages,
+                enable_advanced_preprocessing=use_advanced,
+                max_file_size_bytes=app_settings.max_file_size_bytes,
+                allowed_extensions=app_settings.allowed_extensions,
+            )
+        except DocumentReadError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Could not process the selected sample document.",
+            ) from exc
+        except OCREngineError as exc:
+            logger.error("OCR engine error: %s", mask_text_for_logs(str(exc)))
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="OCR engine is unavailable.",
+            ) from exc
+
+        extraction_result = extract_document_info(ocr_result)
+        validation_result = validate_and_route_document(
+            extraction_result=extraction_result,
+            confidence_threshold=threshold,
+            demo_id_regex=app_settings.demo_id_regex,
+        )
+
+        # Public demo runs are NEVER saved to reviewer SQLite tables.
+        masked_fields = sanitize_fields_for_persistence(
+            validation_result.get("fields", {})
+        )
+        page_metrics = [
+            PageQualityMetricSchema(
+                page_number=p.page_number,
+                width=p.width,
+                height=p.height,
+                average_confidence=p.average_confidence,
+                processing_time_sec=p.processing_time_sec,
+                blur_score=p.blur_score,
+                is_blurry=p.is_blurry,
+                skew_angle_deg=p.skew_angle_deg,
+                deskewed=p.deskewed,
+                enhanced=p.enhanced,
+            )
+            for p in ocr_result.pages
+        ]
+
+        return PublicDemoProcessResponse(
+            sample_name=sample_path.name,
+            document_type=str(validation_result.get("document_type", "unknown")),
+            classification_confidence=float(
+                extraction_result.get("classification_confidence") or 0.0
+            ),
+            classification_reasons=list(
+                extraction_result.get("classification_reasons") or []
+            ),
+            processing_status=str(
+                validation_result.get("document_status", "manual_review")
+            ),
+            average_ocr_confidence=ocr_result.average_confidence,
+            processing_time_sec=ocr_result.total_processing_time_sec,
+            pages_per_minute=ocr_result.pages_per_minute,
+            validation_reasons=[
+                mask_text_for_logs(str(r))
+                for r in (validation_result.get("reasons") or [])
+            ],
+            fields=masked_fields,
+            fields_requiring_review=list(
+                validation_result.get("fields_requiring_review") or []
+            ),
+            page_metrics=page_metrics,
+            persisted_to_reviewer_db=False,
+            demo_disclaimer=DEMO_DISCLAIMER,
+        )
+
+    # ------------------------------------------------------------------
+    # Authentication Endpoints
+    # ------------------------------------------------------------------
+
+    @application.post(
+        "/auth/login",
+        response_model=LoginResponse,
+        tags=["Authentication"],
+        summary="Authenticate a private reviewer or admin",
+    )
+    def login_endpoint(request: Request, payload: LoginRequest) -> LoginResponse:
+        _enforce_rate_limit(
+            application.state.login_limiter,
+            request,
+            app_settings.trust_proxy_headers,
+            action_label="login attempts",
+            trusted_nets=trusted_nets,
+        )
+
+        secret_key = _effective_secret()
+        if not secret_key or not application.state.configured_users:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Reviewer authentication is not configured on this server.",
+            )
+
+        auth_result = authenticate_user(
+            username=payload.username,
+            password=payload.password,
+            configured_users=application.state.configured_users,
+        )
+        if auth_result is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid reviewer username or password.",
+            )
+
+        username, role = auth_result
+        token, user = create_access_token(
+            username=username,
+            role=role,
+            secret_key=secret_key,
+            ttl_seconds=application.state.settings.session_ttl_seconds,
+        )
+        logger.info("Reviewer login succeeded for user=%s role=%s", username, role)
+        return LoginResponse(
+            access_token=token,
+            user=UserInfoSchema(
+                username=user.username, role=user.role, expires_at=user.exp
+            ),
             demo_disclaimer=DEMO_DISCLAIMER,
         )
 
     @application.post(
+        "/auth/logout",
+        response_model=LogoutResponse,
+        tags=["Authentication"],
+        summary="Revoke the active reviewer session token",
+    )
+    def logout_endpoint(
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> LogoutResponse:
+        application.state.revoked_jtis[user.jti] = user.exp
+        prune_revoked_tokens(application.state.revoked_jtis)
+        return LogoutResponse(message="Session logged out.")
+
+    @application.get(
+        "/auth/me",
+        response_model=UserInfoSchema,
+        tags=["Authentication"],
+        summary="Verify active reviewer/admin session",
+    )
+    def auth_me_endpoint(
+        user: AuthenticatedUser = Depends(require_reviewer),
+    ) -> UserInfoSchema:
+        return UserInfoSchema(username=user.username, role=user.role, expires_at=user.exp)
+
+    # ------------------------------------------------------------------
+    # Protected Reviewer / Admin Endpoints (Server-Side Auth Required)
+    # ------------------------------------------------------------------
+
+    @application.post(
         "/process",
         response_model=ProcessDocumentResponse,
-        tags=["Documents"],
-        summary="Upload and process a KYC document (JPG, JPEG, PNG, PDF)",
+        tags=["Reviewer & Admin"],
+        summary="Authorized document upload & persistence (Reviewer/Admin only)",
     )
     async def process_document_endpoint(
+        request: Request,
         file: UploadFile = File(...),
         enable_advanced_preprocessing: Optional[bool] = Query(default=None),
         languages: Optional[str] = Query(default=None),
         confidence_threshold: Optional[float] = Query(default=None, ge=0.0, le=1.0),
+        user: AuthenticatedUser = Depends(require_reviewer),
         conn: sqlite3.Connection = Depends(get_db),
     ) -> ProcessDocumentResponse:
-        raw_bytes = await file.read()
+        _enforce_rate_limit(
+            application.state.upload_limiter,
+            request,
+            app_settings.trust_proxy_headers,
+            action_label="document uploads",
+            trusted_nets=trusted_nets,
+        )
+
+        raw_bytes = await _read_bounded_upload(file, app_settings.max_file_size_bytes)
         filename = file.filename or "upload"
 
         try:
@@ -139,8 +679,8 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
                 filename=filename,
                 file_bytes=raw_bytes,
                 declared_mime_type=file.content_type,
-                max_file_size_bytes=settings.max_file_size_bytes,
-                allowed_extensions=settings.allowed_extensions,
+                max_file_size_bytes=app_settings.max_file_size_bytes,
+                allowed_extensions=app_settings.allowed_extensions,
             )
         except FileSecurityError as exc:
             msg = str(exc)
@@ -152,13 +692,13 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
             raise HTTPException(status_code=status_code, detail=msg) from exc
 
         use_advanced = (
-            settings.enable_advanced_preprocessing
+            app_settings.enable_advanced_preprocessing
             if enable_advanced_preprocessing is None
             else enable_advanced_preprocessing
         )
-        ocr_langs = languages or settings.ocr_languages
+        ocr_langs = languages or app_settings.ocr_languages
         threshold = (
-            settings.confidence_threshold
+            app_settings.confidence_threshold
             if confidence_threshold is None
             else confidence_threshold
         )
@@ -169,14 +709,14 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
                 filename=upload_meta.safe_filename,
                 languages=ocr_langs,
                 enable_advanced_preprocessing=use_advanced,
-                max_file_size_bytes=settings.max_file_size_bytes,
-                allowed_extensions=settings.allowed_extensions,
+                max_file_size_bytes=app_settings.max_file_size_bytes,
+                allowed_extensions=app_settings.allowed_extensions,
             )
-        except DocumentReadError as exc:
+        except DocumentReadError:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=mask_text_for_logs(str(exc)),
-            ) from exc
+                detail="Uploaded image or PDF could not be decoded safely.",
+            )
         except OCREngineError as exc:
             logger.error("OCR engine error: %s", mask_text_for_logs(str(exc)))
             raise HTTPException(
@@ -188,9 +728,10 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
         validation_result = validate_and_route_document(
             extraction_result=extraction_result,
             confidence_threshold=threshold,
-            demo_id_regex=settings.demo_id_regex,
+            demo_id_regex=app_settings.demo_id_regex,
         )
 
+        # Raw uploaded image bytes are never stored in SQLite or filesystem.
         doc_ref_id = save_processing_result(
             conn=conn,
             filename=upload_meta.safe_filename,
@@ -203,6 +744,7 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
             pages_per_minute=ocr_result.pages_per_minute,
             extraction_result=extraction_result,
             validation_result=validation_result,
+            actor_id=user.username,
         )
 
         stored_doc = get_document_record(conn, doc_ref_id)
@@ -236,13 +778,14 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
     @application.get(
         "/documents",
         response_model=DocumentListResponse,
-        tags=["Documents"],
-        summary="List processed document records",
+        tags=["Reviewer & Admin"],
+        summary="List processed document records (Reviewer/Admin only)",
     )
     def list_documents_endpoint(
         processing_status: Optional[str] = Query(default=None),
         review_status: Optional[str] = Query(default=None),
         limit: int = Query(default=50, ge=1, le=200),
+        _user: AuthenticatedUser = Depends(require_reviewer),
         conn: sqlite3.Connection = Depends(get_db),
     ) -> DocumentListResponse:
         docs = list_documents(
@@ -256,29 +799,31 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
     @application.get(
         "/documents/{document_id}",
         response_model=DocumentRecordSchema,
-        tags=["Documents"],
-        summary="Retrieve a single masked document record",
+        tags=["Reviewer & Admin"],
+        summary="Retrieve a single masked document record (Reviewer/Admin only)",
     )
     def get_document_endpoint(
         document_id: str,
+        _user: AuthenticatedUser = Depends(require_reviewer),
         conn: sqlite3.Connection = Depends(get_db),
     ) -> DocumentRecordSchema:
         record = get_document_record(conn, document_id)
         if record is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Document '{document_id}' not found.",
+                detail="Document record not found.",
             )
         return DocumentRecordSchema(**record)
 
     @application.get(
         "/review-queue",
         response_model=ReviewQueueResponse,
-        tags=["Human Review"],
-        summary="Retrieve documents awaiting human review",
+        tags=["Reviewer & Admin"],
+        summary="Retrieve documents awaiting human review (Reviewer/Admin only)",
     )
     def review_queue_endpoint(
         limit: int = Query(default=50, ge=1, le=200),
+        _user: AuthenticatedUser = Depends(require_reviewer),
         conn: sqlite3.Connection = Depends(get_db),
     ) -> ReviewQueueResponse:
         items = get_review_queue(conn, limit=limit)
@@ -290,12 +835,13 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
     @application.post(
         "/documents/{document_id}/review",
         response_model=ReviewActionResponse,
-        tags=["Human Review"],
-        summary="Approve, correct, or reject an extracted field",
+        tags=["Reviewer & Admin"],
+        summary="Approve, correct, or reject an extracted field (Reviewer/Admin only)",
     )
     def review_document_endpoint(
         document_id: str,
         payload: ReviewActionRequest,
+        user: AuthenticatedUser = Depends(require_reviewer),
         conn: sqlite3.Connection = Depends(get_db),
     ) -> ReviewActionResponse:
         try:
@@ -305,14 +851,14 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
                 field_name=payload.field_name,
                 action=payload.action,
                 corrected_value=payload.corrected_value,
-                reviewer_id=payload.reviewer_id,
+                reviewer_id=user.username,
                 comment=payload.comment,
             )
-        except LookupError as exc:
+        except LookupError:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=str(exc),
-            ) from exc
+                detail="Document or field not found.",
+            )
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -328,10 +874,11 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
     @application.get(
         "/metrics",
         response_model=MetricsResponse,
-        tags=["Metrics"],
-        summary="Retrieve summary document counts and measured CPU metrics",
+        tags=["Reviewer & Admin"],
+        summary="Retrieve summary document counts and measured CPU metrics (Reviewer/Admin only)",
     )
     def metrics_endpoint(
+        _user: AuthenticatedUser = Depends(require_reviewer),
         conn: sqlite3.Connection = Depends(get_db),
     ) -> MetricsResponse:
         summary = get_summary_metrics(conn)
@@ -340,12 +887,13 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
     @application.get(
         "/audit-logs",
         response_model=AuditHistoryResponse,
-        tags=["Audit"],
-        summary="Retrieve immutable masked audit trail events",
+        tags=["Reviewer & Admin"],
+        summary="Retrieve immutable masked audit trail events (Reviewer/Admin only)",
     )
     def audit_logs_endpoint(
         document_id: Optional[str] = Query(default=None),
         limit: int = Query(default=100, ge=1, le=500),
+        _user: AuthenticatedUser = Depends(require_reviewer),
         conn: sqlite3.Connection = Depends(get_db),
     ) -> AuditHistoryResponse:
         events = get_audit_history(

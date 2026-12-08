@@ -97,9 +97,12 @@ def build_fields_dataframe(fields: dict[str, Any]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def render_review_queue_page(api_client: KYCApiClient) -> None:
-    """Render the Human Review Queue page backed by FastAPI endpoints."""
-    st.subheader("Human Review Queue")
+def render_review_queue_page(
+    api_client: KYCApiClient,
+    current_user: Optional[dict[str, Any]] = None,
+) -> None:
+    """Render the authenticated Human Review Queue page backed by FastAPI endpoints."""
+    st.subheader("Human Review Queue (Protected Reviewer Access)")
     st.caption(
         "Documents routed here have missing mandatory fields, validation errors, "
         "ambiguous candidates, or OCR confidence below the configured threshold."
@@ -108,6 +111,11 @@ def render_review_queue_page(api_client: KYCApiClient) -> None:
     try:
         queue_resp = api_client.get_review_queue(limit=50)
     except ApiClientError as exc:
+        if exc.status_code == 401:
+            st.session_state.pop("auth_token", None)
+            st.session_state.pop("auth_user", None)
+            st.warning("Your reviewer session has expired. Please sign in again.")
+            return
         st.error(f"Unable to load review queue: {exc}")
         return
 
@@ -202,7 +210,12 @@ def render_review_queue_page(api_client: KYCApiClient) -> None:
                 "Corrected value (required if 'corrected' is selected)",
                 placeholder="Enter synthetic corrected value...",
             )
-            reviewer_id = st.text_input("Reviewer ID", value="demo_reviewer_01")
+            reviewer_label = (
+                f"{current_user.get('username')} ({current_user.get('role')})"
+                if current_user
+                else "authenticated reviewer"
+            )
+            st.caption(f"Audit actor (verified by server token): `{reviewer_label}`")
             comment = st.text_area(
                 "Reviewer note (optional)",
                 placeholder="Reason for approval, correction, or rejection",
@@ -217,7 +230,6 @@ def render_review_queue_page(api_client: KYCApiClient) -> None:
                     field_name=selected_field,
                     action=action,
                     corrected_value=corrected_value if action == "corrected" else None,
-                    reviewer_id=reviewer_id.strip() or "demo_reviewer_01",
                     comment=comment.strip(),
                 )
                 updated_doc = resp["document"]
@@ -228,4 +240,9 @@ def render_review_queue_page(api_client: KYCApiClient) -> None:
                 )
                 st.rerun()
             except ApiClientError as exc:
+                if exc.status_code == 401:
+                    st.session_state.pop("auth_token", None)
+                    st.session_state.pop("auth_user", None)
+                    st.warning("Session expired. Please sign in again.")
+                    return
                 st.error(f"Review submission failed: {exc}")

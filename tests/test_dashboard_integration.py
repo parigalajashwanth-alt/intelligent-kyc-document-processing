@@ -9,6 +9,7 @@ from PIL import Image
 import pytest
 
 from app.api_client import ApiClientError, KYCApiClient
+from app.dashboard import _resolve_backend_connection
 from app.main import create_app
 from app.review import (
     build_fields_dataframe,
@@ -17,15 +18,23 @@ from app.review import (
 )
 from datasets.generate_synthetic_data import render_document_image
 from src.config import PROJECT_ROOT
+from src.security import hash_password
 
 SAMPLE_DIR = PROJECT_ROOT / "datasets" / "sample"
 
 
 @pytest.fixture()
 def api_client(tmp_path: Path) -> KYCApiClient:
-    fastapi_app = create_app(db_path=tmp_path / "dashboard_integration.db")
+    fastapi_app = create_app(
+        db_path=tmp_path / "dashboard_integration.db",
+        configured_users={
+            "reviewer_ui_01": ("reviewer", hash_password("UiReviewerPass#1"))
+        },
+    )
     with TestClient(fastapi_app) as test_client:
-        yield KYCApiClient(base_url=str(test_client.base_url), client=test_client)
+        client = KYCApiClient(base_url=str(test_client.base_url), client=test_client)
+        client.login("reviewer_ui_01", "UiReviewerPass#1")
+        yield client
 
 
 def test_dashboard_client_full_upload_review_metrics_audit_flow(
@@ -33,6 +42,15 @@ def test_dashboard_client_full_upload_review_metrics_audit_flow(
 ) -> None:
     health = api_client.get_health()
     assert health["status"] == "ok"
+
+    # 0. Verify isolated public sample demo endpoint
+    samples = api_client.list_public_samples()
+    assert samples["count"] == 16
+    public_demo = api_client.process_public_sample("sample_form.png")
+    assert public_demo["persisted_to_reviewer_db"] is False
+    assert public_demo["fields"]["id_number"]["value"] == "******4829"
+    # Public demo must NOT write into reviewer documents table
+    assert api_client.list_documents()["count"] == 0
 
     # 1. Upload valid synthetic form via KYCApiClient
     sample_path = SAMPLE_DIR / "sample_form.png"
@@ -86,7 +104,6 @@ def test_dashboard_client_full_upload_review_metrics_audit_flow(
         field_name="id_number",
         action="corrected",
         corrected_value="DEMO-998877",
-        reviewer_id="reviewer_ui_01",
         comment="Corrected from UI",
     )
     assert review_resp["document"]["processing_status"] == "reviewed_approved"
@@ -143,3 +160,32 @@ def test_preview_rendering_bounding_boxes_and_dataframe_helpers(
     assert list(df["Field"]) == ["name", "date", "id_number", "address"]
     id_row = df[df["Field"] == "id_number"].iloc[0]
     assert id_row["Extracted Value (Masked)"] == "******4829"
+
+
+def test_dashboard_backend_url_locks_in_production_and_when_secret_set() -> None:
+    # Development without st.secrets keeps editable local URL
+    url_dev, locked_dev = _resolve_backend_connection(
+        app_env="development",
+        default_env_url="http://127.0.0.1:8000/",
+        secrets_mapping={},
+    )
+    assert url_dev == "http://127.0.0.1:8000"
+    assert locked_dev is False
+
+    # Configured Streamlit Secret locks backend URL so public visitors cannot trigger SSRF
+    url_sec, locked_sec = _resolve_backend_connection(
+        app_env="development",
+        default_env_url="http://127.0.0.1:8000",
+        secrets_mapping={"API_BASE_URL": "https://kyc-api.onrender.com/"},
+    )
+    assert url_sec == "https://kyc-api.onrender.com"
+    assert locked_sec is True
+
+    # Production environment also locks backend URL
+    url_prod, locked_prod = _resolve_backend_connection(
+        app_env="production",
+        default_env_url="https://kyc-api.onrender.com",
+        secrets_mapping=None,
+    )
+    assert url_prod == "https://kyc-api.onrender.com"
+    assert locked_prod is True

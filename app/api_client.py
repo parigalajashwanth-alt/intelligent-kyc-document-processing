@@ -24,25 +24,37 @@ class KYCApiClient:
         timeout_sec: float = 30.0,
         transport: Optional[httpx.BaseTransport] = None,
         client: Optional[httpx.Client] = None,
+        token: Optional[str] = None,
     ) -> None:
         resolved_url = (base_url or get_settings().api_base_url).rstrip("/")
         self.base_url = resolved_url
         self.timeout_sec = timeout_sec
         self._transport = transport
         self._external_client = client
+        self.token = token
+
+    def set_token(self, token: Optional[str]) -> None:
+        """Update the Bearer session token used on subsequent requests."""
+        self.token = token
 
     def _request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
         """Execute an HTTP request and translate transport/HTTP errors cleanly."""
+        headers = dict(kwargs.pop("headers", {}) or {})
+        if self.token and "Authorization" not in headers:
+            headers["Authorization"] = f"Bearer {self.token}"
+
         try:
             if self._external_client is not None:
-                response = self._external_client.request(method, path, **kwargs)
+                response = self._external_client.request(
+                    method, path, headers=headers, **kwargs
+                )
             else:
                 with httpx.Client(
                     base_url=self.base_url,
                     timeout=self.timeout_sec,
                     transport=self._transport,
                 ) as client:
-                    response = client.request(method, path, **kwargs)
+                    response = client.request(method, path, headers=headers, **kwargs)
         except httpx.RequestError as exc:
             raise ApiClientError(
                 f"Cannot reach FastAPI backend at {self.base_url}: {exc}"
@@ -62,6 +74,40 @@ class KYCApiClient:
 
     def get_health(self) -> dict[str, Any]:
         return self._request("GET", "/health")
+
+    def list_public_samples(self) -> dict[str, Any]:
+        return self._request("GET", "/public/samples")
+
+    def process_public_sample(
+        self,
+        sample_name: str,
+        enable_advanced_preprocessing: Optional[bool] = None,
+        confidence_threshold: Optional[float] = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"sample_name": sample_name}
+        if enable_advanced_preprocessing is not None:
+            payload["enable_advanced_preprocessing"] = enable_advanced_preprocessing
+        if confidence_threshold is not None:
+            payload["confidence_threshold"] = confidence_threshold
+        return self._request("POST", "/public/process-sample", json=payload)
+
+    def login(self, username: str, password: str) -> dict[str, Any]:
+        result = self._request(
+            "POST",
+            "/auth/login",
+            json={"username": username, "password": password},
+        )
+        self.token = result.get("access_token")
+        return result
+
+    def logout(self) -> dict[str, Any]:
+        try:
+            return self._request("POST", "/auth/logout")
+        finally:
+            self.token = None
+
+    def get_me(self) -> dict[str, Any]:
+        return self._request("GET", "/auth/me")
 
     def process_document(
         self,
@@ -109,14 +155,12 @@ class KYCApiClient:
         field_name: str,
         action: str,
         corrected_value: Optional[str] = None,
-        reviewer_id: str = "demo_reviewer_01",
         comment: str = "",
     ) -> dict[str, Any]:
         payload = {
             "field_name": field_name,
             "action": action,
             "corrected_value": corrected_value,
-            "reviewer_id": reviewer_id,
             "comment": comment,
         }
         return self._request("POST", f"/documents/{document_id}/review", json=payload)
