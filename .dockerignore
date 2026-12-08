@@ -9,7 +9,12 @@ data/
 *.db
 *.sqlite
 *.sqlite3
-docs/
+docs/*.pptx
+docs/*.pdf
+docs/*.png
+docs/*.svg
+docs/*.mmd
+docs/*.py
 notebooks/
 models/
 .streamlit/secrets.toml

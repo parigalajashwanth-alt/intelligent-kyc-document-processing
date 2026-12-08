@@ -21,7 +21,7 @@ RUN pip install --upgrade pip && pip install -r requirements.txt
 COPY src ./src
 COPY app ./app
 COPY datasets ./datasets
-COPY docs ./docs
+COPY docs/benchmark_report.json ./docs/benchmark_report.json
 
 # Create non-root user and persistent data directory
 RUN useradd --create-home --shell /bin/bash appuser \
